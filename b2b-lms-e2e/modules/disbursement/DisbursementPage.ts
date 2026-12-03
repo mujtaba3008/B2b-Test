@@ -18,7 +18,10 @@ export class DisbursementPage extends BasePage {
     await this.openList();
     await this.page.getByPlaceholder(/search/i).first().fill(institution);
     await this.waitIdle();
-    const row = this.page.locator('main tbody tr').filter({ hasText: new RegExp(`\\s${institution}\\s`, 'i') }).first();
+    const all = this.page.locator('main tbody tr').filter({ hasText: new RegExp(`\\s${institution}\\s`, 'i') });
+    // Prefer a request the RO can still work on (Proposed / sent back); otherwise the first one.
+    const open = all.filter({ hasText: /\bproposed\b|need more clarification/i }).first();
+    const row = (await open.count()) ? open : all.first();
     await expect(row, `no proposed disbursement for ${institution}`).toBeVisible();
     return row;
   }
@@ -91,6 +94,9 @@ export class DisbursementPage extends BasePage {
       await f.fill(/status/i.test(ph) ? 'Yes' : 'Checked (automation)');
     }
     await this.saveStep(/^\s*save\s*$/i, 'CAD checklist saved');
+    // Business flow (confirmed 03-Dec-2026): after saving the CAD, AVP goes "‹ Back" to Tasks and approves the same request.
+    await this.clickIfVisible(/back/i);
+    await this.waitIdle();
   }
 
   /** After a send back: RO re-opens the note, updates the comments and submits again. */
