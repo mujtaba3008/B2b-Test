@@ -1,0 +1,13 @@
+{
+  // Hide internal folders/files that people running the script do not need to see.
+  "files.exclude": {
+    "node_modules": true,
+    ".artifacts": true,
+    ".e2e-state.json": true,
+    "package-lock.json": true,
+    "tsconfig.json": true,
+    ".gitignore": true,
+    ".vscode": true
+  },
+  "search.exclude": { "node_modules": true, ".artifacts": true }
+}

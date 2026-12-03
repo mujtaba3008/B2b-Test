@@ -1,0 +1,203 @@
+import { APIRequestContext, request } from '@playwright/test';
+import fs from 'fs';
+import path from 'path';
+import { BASE_URL, KC_CLIENT_ID, KC_TOKEN_URL, PASS, Role, USERS } from '../config/constants';
+import { makePdf, pngFile } from '../utils/pdf';
+
+/**
+ * FAST institution creator (/mannual): replays the website's own API calls (shared/fast/template.json,
+ * recorded from a real UI run) with predefined data. Only the unique values change: institution name,
+ * NTN, phone, email, registration / license numbers (all derived from a new 13-digit stamp).
+ * IDs (lead, client, CP, tasks, documents…) are learnt from each response and put into the next calls.
+ */
+
+export const STAGES = ['lead', 'onboarding', 'cp', 'fol'] as const;
+export type FastStage = (typeof STAGES)[number];
+
+interface Step {
+  role: Role;
+  method: string;
+  url: string;
+  type: string;
+  body?: string;
+  form?: Record<string, string | { file: string; type: string }>;
+  produces?: string[];
+  resp?: string;
+}
+interface Template { institution: string; stamp: string; stageStart: Record<FastStage, number>; steps: Step[] }
+
+type J = unknown;
+// IDs are 3-6 digit numbers; bigger numbers are amounts (never replaced).
+const idLike = (v: J) => (typeof v === 'number' && Number.isInteger(v) && v >= 100 && v < 1000000) || (typeof v === 'string' && /^\d{3,6}$/.test(v));
+const parse = (s?: string): J => { try { return s ? JSON.parse(s) : undefined; } catch { return undefined; } };
+const isObj = (v: J): v is Record<string, J> => !!v && typeof v === 'object' && !Array.isArray(v);
+
+export class FastCreator {
+  private t: Template;
+  private map = new Map<string, string>();
+  private ctx = new Map<string, APIRequestContext>();
+  private oldName: string;
+  private oldStamp: string;
+
+  constructor(private name: string, private stamp: string, templateFile = path.join(__dirname, 'template.json')) {
+    this.t = JSON.parse(fs.readFileSync(templateFile, 'utf8'));
+    this.oldName = this.t.institution;
+    this.oldStamp = this.t.stamp;
+  }
+
+  // ---------- value substitution ----------
+  private text(s: string): string {
+    let out = s.split(this.oldName).join(this.name);
+    for (let k = this.oldStamp.length; k >= 5; k--) out = out.split(this.oldStamp.slice(-k)).join(this.stamp.slice(-k));
+    return out;
+  }
+  private subst(v: J): J {
+    if (typeof v === 'number') return idLike(v) && this.map.has(String(v)) ? Number(this.map.get(String(v))) : v;
+    if (typeof v === 'string') return this.map.has(v) ? this.map.get(v)! : this.text(v);
+    if (Array.isArray(v)) return v.map((x) => this.subst(x));
+    if (isObj(v)) return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, this.subst(x)]));
+    return v;
+  }
+  private url(u: string) {
+    return this.text(u).replace(/(?<![\w.])(\d{3,})(?![\w.])/g, (m) => this.map.get(m) ?? m);
+  }
+
+  // ---------- learning new IDs from responses ----------
+  private score(o: J, n: J): number {
+    if (!isObj(o) || !isObj(n)) return this.subst(o) === n ? 1 : 0;
+    let s = 0;
+    for (const [k, ov] of Object.entries(o)) {
+      const nv = n[k];
+      if (typeof ov === 'string' && (ov.includes(this.oldName) || ov.includes(this.oldStamp.slice(-6)))) s += this.text(ov) === nv ? 5 : 0;
+      else if (idLike(ov) && this.map.has(String(ov))) s += String(nv) === this.map.get(String(ov)) ? 5 : -1;
+      else if (isObj(ov) && isObj(nv)) s += this.score(ov, nv) / 2;
+      else if (ov !== null && typeof ov !== 'object' && !idLike(ov) && ov === nv) s += 1; // same fixed value, e.g. rpymntTerm 17 vs 18
+    }
+    return s;
+  }
+  /** All paths where the token occurs. */
+  private pathsOf(v: J, token: string, trail: (string | number)[] = [], out: (string | number)[][] = []): (string | number)[][] {
+    if (idLike(v) && String(v) === token) out.push(trail);
+    else if (Array.isArray(v)) v.forEach((x, i) => this.pathsOf(x, token, [...trail, i], out));
+    else if (isObj(v)) Object.entries(v).forEach(([k, x]) => this.pathsOf(x, token, [...trail, k], out));
+    return out;
+  }
+  /** The path of the token, preferring list items about our institution (name / stamp in the item). */
+  private pathOf(v: J, token: string): (string | number)[] | undefined {
+    const all = this.pathsOf(v, token);
+    const tail = this.oldStamp.slice(-6);
+    const ours = all.find((p) => {
+      let node: J = v;
+      for (const k of p) {
+        if (Array.isArray(node)) { const item = JSON.stringify(node[k as number]); if (item.includes(this.oldName) || item.includes(tail)) return true; }
+        node = (node as Record<string | number, J>)[k];
+      }
+      return false;
+    });
+    return ours ?? all[0];
+  }
+  private follow(o: J, n: J, p: (string | number)[]): J {
+    for (const key of p) {
+      if (typeof key === 'number') {
+        if (!Array.isArray(o) || !Array.isArray(n)) return undefined;
+        const oe = o[key];
+        let best = -1; let bestScore = 0;
+        // best match; on a tie the item at the same position wins
+        n.forEach((ne, i) => { const sc = this.score(oe, ne); if (sc > bestScore || (sc === bestScore && sc > 0 && i === key)) { bestScore = sc; best = i; } });
+        if (best < 0) best = o.length === n.length ? key : -1;
+        if (best < 0) return undefined;
+        o = oe; n = n[best];
+      } else {
+        if (!isObj(o) || !isObj(n)) return undefined;
+        o = o[key]; n = n[key];
+      }
+    }
+    return n;
+  }
+  /** Returns the tokens it could not resolve. */
+  private learn(step: Step, newText: string): string[] {
+    const missing: string[] = [];
+    const o = parse(step.resp); const n = parse(newText);
+    for (const tok of step.produces ?? []) {
+      let val: J;
+      if (o !== undefined && n !== undefined) {
+        const p = this.pathOf(o, tok);
+        val = p ? this.follow(o, n, p) : undefined;
+      } else {
+        // plain text, e.g. "Task forwarded. Next Task Key: 3427": same position among the numbers
+        const on = [...String(step.resp).matchAll(/\d{3,}/g)].map((m) => m[0]);
+        const nn = [...newText.matchAll(/\d{3,}/g)].map((m) => m[0]);
+        val = nn[on.indexOf(tok)];
+      }
+      if (val === undefined || val === null) missing.push(tok);
+      else this.map.set(tok, String(val));
+    }
+    return missing;
+  }
+
+  // ---------- HTTP ----------
+  private async as(role: Role): Promise<APIRequestContext> {
+    if (this.ctx.has(role)) return this.ctx.get(role)!;
+    const kc = await request.newContext({ ignoreHTTPSErrors: true });
+    const res = await kc.post(KC_TOKEN_URL, { form: { grant_type: 'password', client_id: KC_CLIENT_ID, username: USERS[role], password: PASS, scope: 'openid' } });
+    const token = (await res.json().catch(() => ({})))?.access_token;
+    await kc.dispose();
+    if (!token) throw new Error(`login failed for ${role} (${USERS[role]}): HTTP ${res.status()}`);
+    const c = await request.newContext({ baseURL: BASE_URL, ignoreHTTPSErrors: true, extraHTTPHeaders: { Authorization: `Bearer ${token}` } });
+    this.ctx.set(role, c);
+    return c;
+  }
+
+  private async send(step: Step) {
+    const api = await this.as(step.role);
+    const url = this.url(step.url);
+    if (step.method === 'GET') return api.get(url);
+    if (step.form) {
+      const multipart: Record<string, string | { name: string; mimeType: string; buffer: Buffer }> = {};
+      for (const [k, v] of Object.entries(step.form)) {
+        if (typeof v === 'string') multipart[k] = String(this.subst(v));
+        else {
+          const name = this.text(v.file);
+          multipart[k] = /pdf/.test(v.type) ? { name, mimeType: 'application/pdf', buffer: makePdf(name) } : { ...pngFile(name), name, mimeType: v.type || 'image/png' };
+        }
+      }
+      return api.fetch(url, { method: step.method, multipart });
+    }
+    const data = step.body === undefined ? undefined : this.subst(parse(step.body) ?? step.body);
+    if (process.env.MANNUAL_TRACE?.split(',').includes(String(this.t.steps.indexOf(step)))) console.log(`    TRACE ${url} SENT ${JSON.stringify(data).slice(0, 700)}`);
+    return api.fetch(url, { method: step.method, data });
+  }
+
+  /** Runs every call up to and including `until`. */
+  async run(until: FastStage, log = console.log) {
+    const end = until === 'fol' ? this.t.steps.length : this.t.stageStart[STAGES[STAGES.indexOf(until) + 1]];
+    const t0 = Date.now();
+    let stage: FastStage = 'lead';
+    for (let i = 0; i < end; i++) {
+      const step = this.t.steps[i];
+      const s = (Object.entries(this.t.stageStart) as [FastStage, number][]).filter(([, v]) => v <= i).pop()?.[0] ?? 'lead';
+      if (s !== stage) { log(`  ✓ ${stage} done (${((Date.now() - t0) / 1000).toFixed(1)}s)`); stage = s; }
+      // A read that must provide IDs may need a moment (the website creates records in the background): retry.
+      for (let attempt = 1; ; attempt++) {
+        const res = await this.send(step);
+        const text = await res.text();
+        // The website also reports some failures as HTTP 200 with {"error": "..."}.
+        const appError = /^\s*\{\s*"error"\s*:/.test(text);
+        if (res.status() >= 400 || appError) {
+          if (step.method === 'GET' && attempt < 8) { await new Promise((r) => setTimeout(r, 1000)); continue; }
+          throw new Error(`[${i + 1}/${end}] ${step.role} ${step.method} ${this.url(step.url)} -> HTTP ${res.status()}: ${text.slice(0, 300)}`);
+        }
+        const missing = this.learn(step, text);
+        if (process.env.MANNUAL_TRACE?.split(',').includes(String(i))) log(`    TRACE RESP ${text.slice(0, 500)}`);
+        if (process.env.MANNUAL_DEBUG && step.produces) log(`    [${i + 1}] ${step.method} ${this.url(step.url)} -> ${res.status()} ${text.slice(0, 250)}`);
+        if (!missing.length) break;
+        if (step.method === 'GET' && attempt < 10) { await new Promise((r) => setTimeout(r, 1000)); continue; }
+        // Not fatal: the old value is kept; if it was a real ID the next call fails with a clear message.
+        log(`  ! [${i + 1}/${end}] ${step.method} ${this.url(step.url)}: kept old value for ${missing.join(', ')}`);
+        break;
+      }
+    }
+    log(`  ✓ ${stage} done (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
+    await Promise.all([...this.ctx.values()].map((c) => c.dispose()));
+  }
+}
