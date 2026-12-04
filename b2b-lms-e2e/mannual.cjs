@@ -1,0 +1,29 @@
+#!/usr/bin/env node
+/**
+ * /mannual – fast institution creation (website API replay, no browser).
+ *   node b2b-lms-e2e/mannual.cjs <institution name> [lead|onboarding|cp|fol]
+ *   node b2b-lms-e2e/mannual.cjs HSAM cp
+ *   node b2b-lms-e2e/mannual.cjs                 -> "Fast Inst <stamp>" up to fol
+ * Installs the npm packages on the first run (fresh clone). Works on Windows, macOS, Linux.
+ */
+const { execSync, spawnSync } = require('child_process');
+const fs = require('fs');
+const path = require('path');
+
+const dir = __dirname;
+const STAGES = { lead: 'lead', leads: 'lead', onboarding: 'onboarding', cp: 'cp', credit: 'cp', 'credit-proposal': 'cp', fol: 'fol', 'offer-letter': 'fol' };
+
+const args = process.argv.slice(2).join(' ').trim().split(/\s+/).filter(Boolean);
+let until = 'fol';
+if (args.length && STAGES[args[args.length - 1].toLowerCase()]) until = STAGES[args.pop().toLowerCase()];
+const name = args.join(' ');
+
+if (!fs.existsSync(path.join(dir, 'node_modules', '@playwright', 'test'))) {
+  console.log('First run: installing packages (npm ci)...');
+  execSync(fs.existsSync(path.join(dir, 'package-lock.json')) ? 'npm ci --no-audit --no-fund' : 'npm install --no-audit --no-fund', { cwd: dir, stdio: 'inherit' });
+}
+
+const env = { ...process.env, MANNUAL_UNTIL: until };
+if (name) env.MANNUAL_NAME = name;
+const res = spawnSync('npx', ['playwright', 'test', 'tests/mannual.spec.ts', '--reporter=line'], { cwd: dir, env, stdio: 'inherit', shell: process.platform === 'win32' });
+process.exit(res.status ?? 1);

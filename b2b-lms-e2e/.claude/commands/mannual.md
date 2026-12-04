@@ -1,19 +1,16 @@
 ---
 description: Fast institution creation through the website API (predefined data) up to a module
-argument-hint: "<institution name> <lead|onboarding|cp|fol>"
+argument-hint: "<institution name> [lead|onboarding|cp|fol]"
+allowed-tools: Bash(node b2b-lms-e2e/mannual.cjs:*), Bash(node mannual.cjs:*)
 ---
 
-Create an institution FAST with the API replay script (no browser, predefined data). Arguments: `$ARGUMENTS`
+Run this right away, without asking anything and without reading other files first (run it from the repository root):
 
-1. From the arguments take:
-   - the module to stop at: the last word if it is one of `lead`, `onboarding`, `cp`, `fol` (also accept `leads`→`lead`, `credit`/`credit proposal`→`cp`, `offer letter`→`fol`). Default `fol`.
-   - the institution name: everything else. If empty, leave it out (the script makes "Fast Inst <stamp>").
-   If the arguments are unclear, ask the user once.
-2. Run it in `b2b-lms-e2e` (bash):
-   `MANNUAL_NAME="<name>" MANNUAL_UNTIL=<module> npx playwright test tests/mannual.spec.ts --reporter=line`
-3. Reply briefly (in the user's language): institution name, the module it is approved up to, the time taken.
-   On failure: show the failing step line from the output and stop; do not fall back to the browser script unless the user asks.
+`node b2b-lms-e2e/mannual.cjs $ARGUMENTS`
 
-Without `/mannual`, institutions are created with the normal Playwright UI scripts (`npm run test:e2e`, `npm run leads`, …).
-If the website's screens or API changed, rebuild the template: run a UI capture
-(`E2E_CAPTURE=<file> E2E_STOP_AFTER=fol npm run test:e2e`) and then `node shared/fast/build-template.cjs <file>`.
+(If the current folder is already `b2b-lms-e2e`, run `node mannual.cjs $ARGUMENTS`.)
+
+- Arguments: institution name, then optionally the module to stop at: `lead`, `onboarding`, `cp` or `fol` (default `fol`). No name → "Fast Inst <stamp>".
+- The first run on a fresh clone installs the npm packages by itself (~1 min); later runs take ~35 s up to FOL.
+- Reply in one or two lines, in the user's language: institution name, module it is approved up to, time taken.
+- On failure: show the failing step line (`[n/N] ROLE METHOD url -> error`) and stop. Do not fall back to the browser scripts unless the user asks.
