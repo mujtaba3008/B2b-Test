@@ -94,6 +94,15 @@ export class DisbursementPage extends BasePage {
       await f.fill(/status/i.test(ph) ? 'Yes' : 'Checked (automation)');
     }
     await this.saveStep(/^\s*save\s*$/i, 'CAD checklist saved');
+    // Business flow (confirmed 04-Dec-2026): AVP also adds a comment to every covenant (Covenants tab) and saves.
+    await this.page.getByRole('button', { name: /^\s*covenants\s*$/i }).click();
+    await this.waitIdle();
+    const comments = main.getByPlaceholder(/^\s*comment\s*$/i);
+    for (let i = 0; i < (await comments.count()); i++) {
+      const f = comments.nth(i);
+      if ((await f.isEditable().catch(() => false)) && !(await f.inputValue())) await f.fill('Reviewed by CAD, compliant as reported (automation)');
+    }
+    await this.saveStep(/^\s*save\s*$/i, `Covenant comments saved (${await comments.count()})`);
     // Business flow (confirmed 03-Dec-2026): after saving the CAD, AVP goes "‹ Back" to Tasks and approves the same request.
     await this.clickIfVisible(/back/i);
     await this.waitIdle();
