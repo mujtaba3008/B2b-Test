@@ -577,6 +577,15 @@ export class BasePage {
       }
     }
     await this.waitIdle();
+    // If the confirm popup (comment box) is still open after a few seconds, the website did not act on the click
+    // (seen at disbursement AVP: no request is sent). Fail clearly instead of reporting a false success.
+    const box = this.page.locator('textarea:visible').first();
+    if (await box.isVisible().catch(() => false)) {
+      await this.page.waitForTimeout(8_000);
+      if (await box.isVisible().catch(() => false)) {
+        throw new Error(`${kind} on "${institution}" did nothing: the confirm popup stayed open (the website sent no request)`);
+      }
+    }
     const toast = this.page.locator(S.common.toastSuccess).or(this.page.getByText(S.common.successText)).first();
     const t0 = Date.now();
     let reloaded = false;
