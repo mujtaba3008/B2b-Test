@@ -2,6 +2,11 @@
 
 One command, no setup (packages and browser install themselves on the first run). Needs Node.js 18+.
 
+**Without an AI:** double-click `RUN-TESTS.bat` (Windows) or run `node run.cjs` with no command (any terminal / IDE "Run").
+It asks: institution name → RO user → up to which module (Leads / Onboarding / CP / FOL / Disbursement) → fast (API) or browser.
+
+Commands:
+
 ```
 node run.cjs mannual <name> [lead|onboarding|cp|fol]   # fast institution through the API (~35 s to FOL)
 node run.cjs cp                                         # test one module: earlier modules made via API in seconds

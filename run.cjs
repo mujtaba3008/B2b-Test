@@ -9,6 +9,7 @@
  *   node run.cjs full                                      whole flow Lead -> FOL in the browser
  *   node run.cjs validation | leads:negative | onboarding:negative
  *   node run.cjs report <leads|onboarding> [--name "<record>"] [--suggest]   Word validation report
+ *   node run.cjs                                           (no command, keyboard) asks: name, RO user, up to which module, fast/browser
  *   node run.cjs setup                                     only install / check
  *   add --headed to watch the browser
  * Any E2E_* / STOP_AT options can still be set as environment variables (see b2b-lms-e2e/README.md).
@@ -59,6 +60,46 @@ const ALIAS = { lead: 'leads', 'credit-proposal': 'cp', credit: 'cp', e2e: 'full
 
 const c = ALIAS[cmd] || cmd;
 let code = 0;
+
+/** No command + a real keyboard (double-click, IDE "Run", plain terminal): ask what to do. */
+async function interactive() {
+  const rl = require('readline').createInterface({ input: process.stdin, output: process.stdout });
+  // Queue the typed lines, so answers that arrive together (pasted / piped) are not lost.
+  const lines = []; const waiting = [];
+  rl.on('line', (l) => (waiting.length ? waiting.shift()(l) : lines.push(l)));
+  rl.on('close', () => waiting.splice(0).forEach((w) => w('')));
+  const next = () => (lines.length ? Promise.resolve(lines.shift()) : new Promise((r) => waiting.push(r)));
+  const ask = async (q, def) => { process.stdout.write(`${q}${def ? ` [${def}]` : ''}: `); return (await next()).trim() || def || ''; };
+  console.log('\n=== B2B LMS – create an institution ===\n');
+  const name = await ask('1) Institution name (Enter = automatic name)', '');
+  const ro = await ask('2) RO user who creates it', 'tufail.ahmad');
+  console.log('3) Up to which module?\n   1 = Leads   2 = Onboarding   3 = Credit Proposal   4 = FOL   5 = Disbursement');
+  const stage = ['lead', 'onboarding', 'cp', 'fol', 'disbursement'][Number(await ask('   Choice', '4')) - 1] || 'fol';
+  console.log('4) How?\n   1 = Fast (website API, seconds)   2 = Browser (UI test, minutes)');
+  const fast = (await ask('   Choice', '1')) !== '2';
+  const show = !fast || stage === 'disbursement' ? /^y/i.test(await ask('5) Show the browser window? (y/n)', 'n')) : false;
+  rl.close();
+
+  const inst = name || `Auto Inst ${Date.now()}`;
+  const env = { ...process.env, E2E_USER_RO: ro };
+  if (ro !== 'tufail.ahmad') console.log(`  Note: approvals go to the approvers configured for "${ro}" on the website.`);
+  console.log(`\n> "${inst}" by ${ro} up to ${stage} (${fast ? 'fast' : 'browser'})\n`);
+  const play = (args, extra) => spawnSync('npx', ['playwright', 'test', ...args, ...(show ? ['--headed'] : [])], { cwd: dir, stdio: 'inherit', shell: isWin, env: { ...env, ...extra } }).status ?? 1;
+  if (fast) {
+    setup(stage === 'disbursement');
+    const until = stage === 'disbursement' ? 'fol' : stage;
+    const r = spawnSync('node', [path.join(dir, 'mannual.cjs'), inst, until], { stdio: 'inherit', env }).status ?? 1;
+    if (r !== 0 || stage !== 'disbursement') return r;
+    return play([SPEC.disbursement], { E2E_INSTITUTION: inst }); // disbursement has no API shortcut: browser
+  }
+  setup(true);
+  return play([SPEC.full], { E2E_INSTITUTION: inst, E2E_STOP_AFTER: stage });
+}
+
+if (c === 'help' && !process.argv[2] && process.stdin.isTTY) {
+  interactive().then((r) => process.exit(r), (e) => { console.error(e.message); process.exit(1); });
+  return;
+}
 if (c === 'help' || c === '--help') {
   console.log(fs.readFileSync(__filename, 'utf8').split('*/')[0]);
 } else if (c === 'setup') {

@@ -13,7 +13,8 @@ export const PASS = process.env.E2E_PASS ?? '123456';
 /** Date format the app's date pickers accept when typed (used for non-native date inputs). */
 export const DATE_FORMAT = (process.env.DATE_FORMAT ?? 'DD/MM/YYYY') as 'DD/MM/YYYY' | 'MM/DD/YYYY' | 'YYYY-MM-DD';
 
-export const USERS = {
+/** Website users per role. Any of them can be changed with E2E_USER_<ROLE>, e.g. E2E_USER_RO=other.ro */
+const DEFAULT_USERS = {
   RO: 'tufail.ahmad',
   AM: 'nabeera',
   TL: 'ali.said',
@@ -28,6 +29,9 @@ export const USERS = {
   CEO: 'yasir',
   RMDH: process.env.RMDH_USER ?? 'rmdh_user', // not used in any confirmed chain
 } as const;
+export const USERS = Object.fromEntries(
+  Object.entries(DEFAULT_USERS).map(([role, user]) => [role, process.env[`E2E_USER_${role}`] || user]),
+) as { readonly [K in keyof typeof DEFAULT_USERS]: string };
 
 export type Role = keyof typeof USERS;
 
