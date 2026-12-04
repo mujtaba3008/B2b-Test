@@ -1,5 +1,15 @@
 # B2B LMS – E2E test suite
 
-- **Fast institution (any AI):** type `/mannual <name> [lead|onboarding|cp|fol]`, or run `node b2b-lms-e2e/mannual.cjs <name> [module]` (≈35 s up to FOL; installs the packages by itself on the first run).
-- **Everything else:** see [b2b-lms-e2e/README.md](b2b-lms-e2e/README.md) (capabilities, module scripts, approval hierarchies, reports).
-- **AI assistants:** read [AGENTS.md](AGENTS.md).
+One command, no setup (packages and browser install themselves on the first run). Needs Node.js 18+.
+
+```
+node run.cjs mannual <name> [lead|onboarding|cp|fol]   # fast institution through the API (~35 s to FOL)
+node run.cjs cp                                         # test one module: earlier modules made via API in seconds
+node run.cjs cp --name "HSM"                            # test a module on an existing institution
+node run.cjs full                                       # whole flow in the browser
+node run.cjs help                                       # all commands
+```
+
+- In Claude Code you can also type `/mannual <name> [module]`.
+- Details, capabilities, approval-hierarchy options: [b2b-lms-e2e/README.md](b2b-lms-e2e/README.md).
+- AI assistants: read [AGENTS.md](AGENTS.md).

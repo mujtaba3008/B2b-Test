@@ -1,2 +1,2 @@
 See [AGENTS.md](../AGENTS.md) for how to work in this repository.
-In short: when the user writes `/mannual <name> [lead|onboarding|cp|fol]`, run `node b2b-lms-e2e/mannual.cjs <name> [module]` from the repository root immediately.
+In short: run everything with `node run.cjs <command>` from the repository root (it sets itself up). `/mannual <name> [module]` → `node run.cjs mannual <name> [module]`.

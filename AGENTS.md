@@ -17,9 +17,21 @@ node b2b-lms-e2e/mannual.cjs <institution name> [lead|onboarding|cp|fol]
   On a fresh clone the first run installs the npm packages itself (~1 min). Needs Node.js 18+.
 - Reply in one or two lines in the user's language: name, module approved up to, time. On failure show the failing step line and stop.
 
-## Without `/mannual`
-Use the normal Playwright UI scripts in `b2b-lms-e2e/` (see its README): `npm run test:e2e`, `npm run leads`, `npm run cp`, `npm run fol`, `npm run disbursement`, …
-Run them from `b2b-lms-e2e/` (run `npm ci` and `npx playwright install chromium` once on a fresh clone).
+## Everything else: `node run.cjs` (one entry point, no setup needed)
+Always use `node run.cjs …` from the repository root. It installs the packages and the browser by itself on the first run,
+then runs directly. Do not run `npm install` or other setup yourself.
+
+| User asks for | Run |
+|---|---|
+| test one module (fresh institution) | `node run.cjs leads` / `onboarding` / `cp` / `fol` / `disbursement` – the earlier modules are created through the API in seconds, then only this module runs in the browser |
+| test a module on an existing institution | `node run.cjs cp --name "HSM"` |
+| whole flow in the browser | `node run.cjs full` |
+| field validation / negative tests | `node run.cjs validation`, `node run.cjs leads:negative`, `node run.cjs onboarding:negative` |
+| Word validation report (ask first, see below) | `node run.cjs report leads --name "<lead in Draft>" [--suggest]` |
+| list of commands | `node run.cjs help` |
+
+Add `--headed` to watch the browser. Approval-hierarchy options (`E2E_REJECT_EACH=all`, `STOP_AT=cp:CO`, …) are environment variables, see `b2b-lms-e2e/README.md`.
+Results of every run: `b2b-lms-e2e/results/<date>/`.
 
 ## Other rules
 - When the user asks what this project can do, show the **Capabilities** table from `b2b-lms-e2e/README.md`.
