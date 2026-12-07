@@ -49,7 +49,19 @@ export class FastCreator {
   private text(s: string): string {
     let out = s.split(this.oldName).join(this.name);
     for (let k = this.oldStamp.length; k >= 5; k--) out = out.split(this.oldStamp.slice(-k)).join(this.stamp.slice(-k));
+    // Dates of the recording day (upload / approval / soft copy dates) become today's date.
+    for (const [a, b] of this.dayPairs()) out = out.split(a).join(b);
     return out;
+  }
+  private pairs?: [string, string][];
+  private dayPairs(): [string, string][] {
+    if (this.pairs) return this.pairs;
+    const p = (n: number) => String(n).padStart(2, '0');
+    const fmt = (d: Date) => [`${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`, `${p(d.getDate())}/${p(d.getMonth() + 1)}/${d.getFullYear()}`];
+    const then = fmt(new Date(Number(this.oldStamp)));
+    const now = fmt(new Date(Number(this.stamp)));
+    this.pairs = then[0] === now[0] ? [] : [[then[0], now[0]], [then[1], now[1]]];
+    return this.pairs;
   }
   private subst(v: J): J {
     if (typeof v === 'number') return idLike(v) && this.map.has(String(v)) ? Number(this.map.get(String(v))) : v;
@@ -185,7 +197,13 @@ export class FastCreator {
         const appError = /^\s*\{\s*"error"\s*:/.test(text);
         if (res.status() >= 400 || appError) {
           if (step.method === 'GET' && attempt < 8) { await new Promise((r) => setTimeout(r, 1000)); continue; }
-          throw new Error(`[${i + 1}/${end}] ${step.role} ${step.method} ${this.url(step.url)} -> HTTP ${res.status()}: ${text.slice(0, 300)}`);
+          // Server briefly down / restarting (gateway errors): wait and try again.
+          if ([502, 503, 504].includes(res.status()) && attempt < 12) {
+            log(`  ! [${i + 1}/${end}] HTTP ${res.status()} (server not reachable), retrying in 5 s…`);
+            await new Promise((r) => setTimeout(r, 5000));
+            continue;
+          }
+          throw new Error(`[${i + 1}/${end}] ${step.role} ${step.method} ${this.url(step.url)} -> HTTP ${res.status()}: ${text.replace(/\s+/g, ' ').slice(0, 300)}`);
         }
         const missing = this.learn(step, text);
         if (process.env.MANNUAL_TRACE?.split(',').includes(String(i))) log(`    TRACE RESP ${text.slice(0, 500)}`);

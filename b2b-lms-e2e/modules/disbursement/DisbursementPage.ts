@@ -111,6 +111,16 @@ export class DisbursementPage extends BasePage {
     await this.waitIdle();
   }
 
+  /** The institution has several proposed disbursements: one of them must show the status. */
+  async expectAnyStatus(institution: string, status: RegExp) {
+    await this.openList();
+    await this.page.getByPlaceholder(/search/i).first().fill(institution);
+    await this.waitIdle();
+    const row = this.page.locator('main tbody tr').filter({ hasText: new RegExp(`\\s${institution}\\s`, 'i') }).filter({ hasText: status }).first();
+    await expect(row, `no disbursement of "${institution}" with status ${status}`).toBeVisible({ timeout: 30_000 });
+    console.log(`  ✓ ${(await row.innerText()).replace(/\s+/g, ' ').trim()}`);
+  }
+
   /** After a send back: RO re-opens the note, updates the comments and submits again. */
   async correctAndResubmit(institution: string) {
     await this.initiate(institution);

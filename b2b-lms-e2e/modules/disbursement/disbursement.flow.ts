@@ -49,7 +49,7 @@ export async function runDisbursement(browser: Browser, run: RunState): Promise<
   if (!done) return false;
 
   await test.step('Disbursement approved (TC-DSB-019)', () =>
-    asUser(browser, FLOW.DISBURSEMENT_INITIATOR, (p) => disb(p).expectStatus(() => disb(p).openList(), name, S.status.disbursed)),
+    asUser(browser, FLOW.DISBURSEMENT_INITIATOR, (p) => disb(p).expectAnyStatus(name, S.status.disbursed)),
   );
   return true;
 }
