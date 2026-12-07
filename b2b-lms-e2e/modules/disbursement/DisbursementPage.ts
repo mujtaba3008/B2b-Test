@@ -98,11 +98,14 @@ export class DisbursementPage extends BasePage {
     await this.page.getByRole('button', { name: /^\s*covenants\s*$/i }).click();
     await this.waitIdle();
     const comments = main.getByPlaceholder(/^\s*comment\s*$/i);
+    let filled = 0;
     for (let i = 0; i < (await comments.count()); i++) {
       const f = comments.nth(i);
-      if ((await f.isEditable().catch(() => false)) && !(await f.inputValue())) await f.fill('Reviewed by CAD, compliant as reported (automation)');
+      if ((await f.isEditable().catch(() => false)) && !(await f.inputValue())) { await f.fill('Reviewed by CAD, compliant as reported (automation)'); filled++; }
     }
-    await this.saveStep(/^\s*save\s*$/i, `Covenant comments saved (${await comments.count()})`);
+    // Saving with nothing new gives "No covenant changes to save": only save when a comment was added.
+    if (filled) await this.saveStep(/^\s*save\s*$/i, `Covenant comments saved (${filled})`);
+    else console.log('  - covenant comments already saved');
     // Business flow (confirmed 03-Dec-2026): after saving the CAD, AVP goes "‹ Back" to Tasks and approves the same request.
     await this.clickIfVisible(/back/i);
     await this.waitIdle();

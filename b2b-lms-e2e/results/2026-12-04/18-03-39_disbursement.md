@@ -1,0 +1,15 @@
+# Test results: disbursement
+
+- Date: 04/12/2026, 18:03:39
+- Overall: **FAILED**  (pass 0, fail 1, known defects 0, skipped 0)
+- Run options: E2E_CAPTURE=C:/Users/Mujju/Downloads/files (1)/b2b-lms-e2e/.artifacts/api-capture/avp2.jsonl, E2E_INSTITUTION=HSM, E2E_RESUME_FROM=AVP, E2E_SKIP_MONITORING=1
+
+| # | Module | Test case | Result | Time |
+|---|---|---|---|---|
+| 1 | disbursement | Disbursement module: request, 7-level approval | FAIL | 22s |
+
+## 1. Disbursement module: request, 7-level approval — FAIL
+
+- FAIL: Disbursement: AVP approves
+
+**Error:** Error: Covenant comments saved (3) failed: × No covenant changes to save
