@@ -65,12 +65,12 @@ export async function runDisbursement(browser: Browser, run: RunState): Promise<
       await d.waitIdle();
       const hasGl = await p.locator('main tbody tr').filter({ hasText: new RegExp(`\\b${name}\\b`, 'i') }).filter({ hasText: new RegExp(type, 'i') }).count();
       if (!hasGl) {
-        const before = await d.facilityDisbursement(name);
+        const before = await d.facilityDisbursement(name, type);
         if (before.ok) throw new Error(`Facility disbursement was accepted WITHOUT a client GL code: ${before.text}`);
         console.log(`  ✓ validation: no disbursement without client GL code (${before.text.replace(/^.*"error":"|"}$/g, '')})`);
       }
       await d.addClientGlCode(name, type);
-      const after = await d.facilityDisbursement(name);
+      const after = await d.facilityDisbursement(name, type);
       if (!after.ok) throw new Error(`Facility disbursement refused: ${after.text}`);
       console.log(`  ✓ phase 2: facility disbursement saved (${(after.text.match(/"dsbmntSeq":\d+/) || [''])[0]})`);
     }),

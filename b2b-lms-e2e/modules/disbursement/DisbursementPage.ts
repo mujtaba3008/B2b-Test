@@ -121,14 +121,21 @@ export class DisbursementPage extends BasePage {
   }
 
   /** Disbursement List row of the institution's facility (Islamic / Conventional). */
-  async facilityRow(institution: string) {
+  async facilityRow(institution: string, type?: 'Islamic' | 'Conventional') {
     await this.page.goto('/disbursement');
     await this.waitIdle();
     await this.page.getByPlaceholder(/search/i).first().fill(institution);
     await this.waitIdle();
-    const row = this.page.locator('main tbody tr').filter({ hasText: new RegExp(`\\b${institution}\\b`, 'i') }).first();
-    await expect(row, `"${institution}" has no facility in the Disbursement List (CEO approval missing?)`).toBeVisible({ timeout: 30_000 });
-    return row;
+    const all = this.page.locator('main tbody tr').filter({ hasText: new RegExp(`\\b${institution}\\b`, 'i') });
+    await expect(all.first(), `"${institution}" has no facility in the Disbursement List (CEO approval missing?)`).toBeVisible({ timeout: 30_000 });
+    // A given facility type; otherwise the newest facility (not Active yet); otherwise the first one.
+    if (type) {
+      const typed = all.filter({ hasText: new RegExp(type, 'i') }).first();
+      await expect(typed, `"${institution}" has no ${type} facility`).toBeVisible();
+      return typed;
+    }
+    const notActive = all.filter({ hasNotText: /\bactive\b/i }).first();
+    return (await notActive.count()) ? notActive : all.first();
   }
 
   /** Disbursement List -> Edit Facility -> Status Active (Kibor reset Nil, disbursement allowed Yes when empty) -> Save. */
@@ -149,7 +156,7 @@ export class DisbursementPage extends BasePage {
     await this.page.getByRole('button', { name: /^\s*save\s*$/i }).last().click();
     const res = await saved;
     if (res.status() >= 400 || /"error"/.test(await res.text())) throw new Error(`Activate facility failed: ${(await res.text()).slice(0, 200)}`);
-    await expect((await this.facilityRow(institution))).toContainText(/\bactive\b/i);
+    await expect((await this.facilityRow(institution, type))).toContainText(/\bactive\b/i);
     console.log(`  ✓ facility Active (${type})`);
     return type;
   }
@@ -188,8 +195,8 @@ export class DisbursementPage extends BasePage {
    * Phase 2: Disbursement List -> "Disbursement" -> Facility Disbursement (Awaiting Payment, dates, amount, quarterly) -> Save.
    * Returns the server's answer. The website shows nothing when it refuses (e.g. "Please add the gl entry in setup").
    */
-  async facilityDisbursement(institution: string): Promise<{ ok: boolean; text: string }> {
-    const row = await this.facilityRow(institution);
+  async facilityDisbursement(institution: string, type?: 'Islamic' | 'Conventional'): Promise<{ ok: boolean; text: string }> {
+    const row = await this.facilityRow(institution, type);
     const amount = ((await row.innerText()).match(/\d{1,3}(,\d{3})+/) || ['10,000,000'])[0].replace(/,/g, '');
     await row.getByTitle(/^disbursement$/i).click();
     await this.waitIdle();
