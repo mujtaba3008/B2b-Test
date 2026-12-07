@@ -1,4 +1,4 @@
-import { expect } from '@playwright/test';
+import { expect, Locator } from '@playwright/test';
 import { BasePage } from '../../shared/BasePage';
 
 /**
@@ -109,6 +109,107 @@ export class DisbursementPage extends BasePage {
     // Business flow (confirmed 03-Dec-2026): after saving the CAD, AVP goes "‹ Back" to Tasks and approves the same request.
     await this.clickIfVisible(/back/i);
     await this.waitIdle();
+  }
+
+  // ---------------- Phase 2 (sulman.tariq, after the CEO approval; no approval chain) ----------------
+
+  /** Picks the option whose text matches (options have spaces around their text, so select by index). */
+  private async pick(select: Locator, re: RegExp) {
+    const i = await select.evaluate((s: HTMLSelectElement, src: string) => [...s.options].findIndex((o) => new RegExp(src, 'i').test(o.text.trim())), re.source);
+    if (i < 0) throw new Error(`no option ${re} in ${await select.evaluate((s: HTMLSelectElement) => [...s.options].map((o) => o.text.trim()).join(' | '))}`);
+    await select.selectOption({ index: i });
+  }
+
+  /** Disbursement List row of the institution's facility (Islamic / Conventional). */
+  async facilityRow(institution: string) {
+    await this.page.goto('/disbursement');
+    await this.waitIdle();
+    await this.page.getByPlaceholder(/search/i).first().fill(institution);
+    await this.waitIdle();
+    const row = this.page.locator('main tbody tr').filter({ hasText: new RegExp(`\\b${institution}\\b`, 'i') }).first();
+    await expect(row, `"${institution}" has no facility in the Disbursement List (CEO approval missing?)`).toBeVisible({ timeout: 30_000 });
+    return row;
+  }
+
+  /** Disbursement List -> Edit Facility -> Status Active (Kibor reset Nil, disbursement allowed Yes when empty) -> Save. */
+  async activateFacility(institution: string): Promise<'Islamic' | 'Conventional'> {
+    const row = await this.facilityRow(institution);
+    const text = (await row.innerText()).replace(/\s+/g, ' ');
+    const type = /conventional/i.test(text) ? 'Conventional' : 'Islamic';
+    if (/\bactive\b/i.test(text)) { console.log(`  - facility already Active (${type})`); return type; }
+    await row.getByTitle(/edit facility/i).click();
+    await this.waitIdle();
+    const sel = (has: string) => this.page.locator('select:visible').filter({ has: this.page.locator('option', { hasText: has }) }).first();
+    await this.pick(sel('Restructured'), /^active$/i);
+    const allowed = sel('Select Disbursement Allowed');
+    if (await allowed.evaluate((s: HTMLSelectElement) => s.selectedIndex === 0)) await this.pick(allowed, /^yes$/i);
+    const kibor = sel('Select Kibor Reset Period');
+    if (await kibor.evaluate((s: HTMLSelectElement) => s.selectedIndex === 0)) await this.pick(kibor, /^nil$/i);
+    const saved = this.page.waitForResponse((r) => /\/api\/facilities/.test(r.url()) && r.request().method() !== 'GET', { timeout: 30_000 });
+    await this.page.getByRole('button', { name: /^\s*save\s*$/i }).last().click();
+    const res = await saved;
+    if (res.status() >= 400 || /"error"/.test(await res.text())) throw new Error(`Activate facility failed: ${(await res.text()).slice(0, 200)}`);
+    await expect((await this.facilityRow(institution))).toContainText(/\bactive\b/i);
+    console.log(`  ✓ facility Active (${type})`);
+    return type;
+  }
+
+  /** Setup > GL > Client GL Code -> client, facility type, Active, 3 GL codes -> Save (skipped if one exists). */
+  async addClientGlCode(institution: string, type: 'Islamic' | 'Conventional') {
+    await this.page.goto('/client-gl-code');
+    await this.waitIdle();
+    await this.page.getByPlaceholder(/search/i).first().fill(institution);
+    await this.waitIdle();
+    const existing = this.page.locator('main tbody tr').filter({ hasText: new RegExp(`\\b${institution}\\b`, 'i') }).filter({ hasText: new RegExp(type, 'i') });
+    if (await existing.count()) { console.log(`  - client GL code already there (${type})`); return false; }
+    await this.click(/add client gl code/i);
+    const client = this.page.locator('#clientSeq');
+    await client.click();
+    const list = client.locator('xpath=..');
+    await list.getByPlaceholder('Search...').fill(institution);
+    await list.locator('li').filter({ hasText: new RegExp(`^\\s*${institution}\\s*$`, 'i') }).first().click();
+    const sel = (has: string) => this.page.locator('select:visible').filter({ has: this.page.locator('option', { hasText: has }) }).last();
+    await this.pick(sel('Select Facility Type'), new RegExp(`^${type}$`, 'i'));
+    await this.pick(sel('Select Status'), /^active$/i);
+    const n = String(Date.now()).slice(-4);
+    const prefix = type === 'Islamic' ? ['01.06.02', '02.06.01', '08.01.01'] : ['01.06.01', '02.03.03', '07.01.01'];
+    await this.page.locator('[formcontrolname=glPrincipal], #glPrincipal').first().fill(`${prefix[0]}.${n}`);
+    await this.page.locator('[formcontrolname=glAccruedMarkup], #glAccruedMarkup').first().fill(`${prefix[1]}.${n}`);
+    await this.page.locator('[formcontrolname=glProfitLoss], #glProfitLoss').first().fill(`${prefix[2]}.${n}`);
+    const saved = this.page.waitForResponse((r) => /\/api\/setup\/save-typs/.test(r.url()), { timeout: 30_000 });
+    await this.page.getByRole('button', { name: /^\s*save\s*$/i }).last().click();
+    const res = await saved;
+    if (res.status() >= 400 || /"error"/.test(await res.text())) throw new Error(`Client GL code not saved: ${(await res.text()).slice(0, 200)}`);
+    console.log(`  ✓ client GL code added (${type}: ${prefix.map((p) => `${p}.${n}`).join(' / ')})`);
+    return true;
+  }
+
+  /**
+   * Phase 2: Disbursement List -> "Disbursement" -> Facility Disbursement (Awaiting Payment, dates, amount, quarterly) -> Save.
+   * Returns the server's answer. The website shows nothing when it refuses (e.g. "Please add the gl entry in setup").
+   */
+  async facilityDisbursement(institution: string): Promise<{ ok: boolean; text: string }> {
+    const row = await this.facilityRow(institution);
+    const amount = ((await row.innerText()).match(/\d{1,3}(,\d{3})+/) || ['10,000,000'])[0].replace(/,/g, '');
+    await row.getByTitle(/^disbursement$/i).click();
+    await this.waitIdle();
+    const sel = (has: string) => this.page.locator('select:visible').filter({ has: this.page.locator('option', { hasText: has }) }).last();
+    await this.pick(sel('Awaiting Payment'), /awaiting payment/i);
+    await this.pick(sel('Select Frequency'), /quarterly/i);
+    // Repayment as in the credit proposal / FOL: Jun 2027 - Mar 2030 (6 months grace, 12 quarterly instalments).
+    const dates = this.page.locator('input[type=date]');
+    const set = (i: number, v: string) => dates.nth(i).evaluate((e: HTMLInputElement, val: string) => { e.value = val; e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); }, v);
+    const n = await dates.count();
+    await set(n - 2, process.env.DISB_FIRST_INSTALMENT ?? '2027-06-01');
+    await set(n - 1, process.env.DISB_LAST_INSTALMENT ?? '2030-03-01');
+    await this.page.getByText(/disbursement amount/i).locator('xpath=following::input[1]').fill(amount);
+    const saved = this.page.waitForResponse((r) => /\/api\/disbursement$/.test(r.url().split('?')[0]) && r.request().method() === 'POST', { timeout: 30_000 });
+    await this.page.getByRole('button', { name: /^\s*save\s*$/i }).last().click();
+    const res = await saved;
+    const text = await res.text();
+    const ok = res.status() < 400 && !/"error"/.test(text);
+    if (!ok) await this.clickIfVisible(/^\s*cancel\s*$/i);
+    return { ok, text: text.slice(0, 300) };
   }
 
   /** The institution has several proposed disbursements: one of them must show the status. */

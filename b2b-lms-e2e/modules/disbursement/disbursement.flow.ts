@@ -51,5 +51,29 @@ export async function runDisbursement(browser: Browser, run: RunState): Promise<
   await test.step('Disbursement approved (TC-DSB-019)', () =>
     asUser(browser, FLOW.DISBURSEMENT_INITIATOR, (p) => disb(p).expectAnyStatus(name, S.status.disbursed)),
   );
+  if (process.env.E2E_SKIP_PHASE2) return true;
+
+  // Phase 2 (confirmed 07-Dec-2026): no approval chain. sulman.tariq activates the facility, adds the client GL code
+  // (Setup > GL > Client GL Code, status Active), then the facility disbursement can be saved.
+  await test.step('Phase 2 (FIN): facility Active, client GL code, facility disbursement', () =>
+    asUser(browser, 'FIN', async (p) => {
+      const d = disb(p);
+      const type = await d.activateFacility(name);
+      // Validation: without a client GL code the website must refuse the facility disbursement.
+      await p.goto('/client-gl-code');
+      await p.getByPlaceholder(/search/i).first().fill(name);
+      await d.waitIdle();
+      const hasGl = await p.locator('main tbody tr').filter({ hasText: new RegExp(`\\b${name}\\b`, 'i') }).filter({ hasText: new RegExp(type, 'i') }).count();
+      if (!hasGl) {
+        const before = await d.facilityDisbursement(name);
+        if (before.ok) throw new Error(`Facility disbursement was accepted WITHOUT a client GL code: ${before.text}`);
+        console.log(`  ✓ validation: no disbursement without client GL code (${before.text.replace(/^.*"error":"|"}$/g, '')})`);
+      }
+      await d.addClientGlCode(name, type);
+      const after = await d.facilityDisbursement(name);
+      if (!after.ok) throw new Error(`Facility disbursement refused: ${after.text}`);
+      console.log(`  ✓ phase 2: facility disbursement saved (${(after.text.match(/"dsbmntSeq":\d+/) || [''])[0]})`);
+    }),
+  );
   return true;
 }

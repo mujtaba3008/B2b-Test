@@ -27,6 +27,7 @@ const DEFAULT_USERS = {
   CRCO: 'm.rashid',
   SA: 'talha.bilal', // Shariah Advisory (SAC) approver
   CEO: 'yasir',
+  FIN: 'sulman.tariq', // disbursement phase 2: client GL code (Setup > GL), facility Active, facility disbursement
   RMDH: process.env.RMDH_USER ?? 'rmdh_user', // not used in any confirmed chain
 } as const;
 export const USERS = Object.fromEntries(
