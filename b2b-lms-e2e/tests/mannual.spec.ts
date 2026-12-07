@@ -25,8 +25,9 @@ test(`mannual: fast institution up to ${until}`, async () => {
   if (until === 'disbursement') {
     // Monitoring action plans, disbursement note, TL -> PMD -> COO -> AVP (CAD + covenant comments) -> VP_VCM -> CRCO -> CEO
     console.log('  disbursement:');
-    await new FastCreator(name, stamp, path.join(__dirname, '../shared/fast/template-disbursement.json')).run('disbursement');
+    await new FastCreator(name, stamp, path.join(__dirname, '../shared/fast/template-disbursement.json')).run('disbursement', console.log, process.env.MANNUAL_WAIT_AT || undefined);
+    if (process.env.MANNUAL_WAIT_AT) console.log(`  -> waiting for ${process.env.MANNUAL_WAIT_AT} on the website`);
   }
   saveRunState({ institution: name, contactName: 'Ali Khan', contactNumber: `03${stamp.slice(-9)}`, email: `auto${stamp}@example.com`, stamp } as never);
-  console.log(`\n/mannual done: "${name}" is at ${until} (approved) in ${((Date.now() - t0) / 1000).toFixed(1)}s\n`);
+  console.log(`\n/mannual done: "${name}" is at ${until}${process.env.MANNUAL_WAIT_AT ? ` (waiting for ${process.env.MANNUAL_WAIT_AT})` : ' (approved)'} in ${((Date.now() - t0) / 1000).toFixed(1)}s\n`);
 });

@@ -181,9 +181,15 @@ export class FastCreator {
   }
 
   /** Runs every call up to and including `until`. */
-  async run(until: FastStage, log = console.log) {
+  /** waitAt: stop when the record is waiting for this role (e.g. AVP), before any of its calls. */
+  async run(until: FastStage, log = console.log, waitAt?: string) {
     // 'fol' / 'disbursement' = every call of this template (the disbursement template is a separate file)
-    const end = until === 'fol' || until === 'disbursement' ? this.t.steps.length : this.t.stageStart[STAGES[STAGES.indexOf(until) + 1] as Exclude<FastStage, 'disbursement'>];
+    let end = until === 'fol' || until === 'disbursement' ? this.t.steps.length : this.t.stageStart[STAGES[STAGES.indexOf(until) + 1] as Exclude<FastStage, 'disbursement'>];
+    if (waitAt) {
+      const i = this.t.steps.findIndex((s) => s.role === waitAt);
+      if (i < 0) throw new Error(`no step for role ${waitAt} in this template (roles: ${[...new Set(this.t.steps.map((s) => s.role))].join(', ')})`);
+      end = i;
+    }
     const t0 = Date.now();
     let stage: FastStage = 'lead';
     for (let i = 0; i < end; i++) {

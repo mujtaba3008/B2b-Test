@@ -29,7 +29,8 @@
 - In Claude Code: `/mannual HSM 2 cp` → creates "HSM 2" approved up to CP. Without a module it goes to `fol`; without a name it is "Fast Inst <stamp>".
 - Directly: `$env:MANNUAL_NAME="HSM 2"; $env:MANNUAL_UNTIL="cp"; npm run mannual`
 - Without the `/mannual` keyword, institutions are created with the normal Playwright UI scripts.
-- `/mannual JSM disbursement` → JSM up to an approved disbursement (monitoring plans, note, TL → PMD → COO → AVP with CAD + covenant comments → VP_VCM → CRCO → CEO).
+- `/mannual JSM disbursement` → JSM up to an approved disbursement (monitoring plans, note, TL → PMD → COO → AVP with CAD + covenant comments → VP_VCM → CRCO → CEO) **and phase 2** (sulman.tariq: facility Active, client GL code, facility disbursement), ~50 s in all.
+- Stop where the disbursement waits for a role: `/mannual JHSM disbursement:avp` (waiting for Afnan), also `:tl`, `:pmd`, `:coo`, `:vp`, `:crco`, `:ceo`, `:fin` (approved, before phase 2).
 - Disbursement uses a second template, `shared/fast/template-disbursement.json` (rebuild: capture a UI disbursement run with `E2E_CAPTURE`, then `node shared/fast/build-template.cjs <file> template-disbursement.json`).
 - How it works: `shared/fast/template.json` holds the website's own API calls recorded from a real UI run; `shared/fast/runner.ts` replays them and learns the new IDs from each response.
 - If the website changes and `/mannual` fails: record a new UI run and rebuild the template:

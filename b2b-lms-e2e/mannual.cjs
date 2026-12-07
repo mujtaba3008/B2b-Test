@@ -3,6 +3,7 @@
  * /mannual – fast institution creation (website API replay, no browser).
  *   node b2b-lms-e2e/mannual.cjs <institution name> [lead|onboarding|cp|fol|disbursement]
  *   node b2b-lms-e2e/mannual.cjs HSAM cp
+ *   node b2b-lms-e2e/mannual.cjs JHSM disbursement:avp   -> disbursement waiting for AVP (afnan); :fin = before phase 2
  *   node b2b-lms-e2e/mannual.cjs                 -> "Fast Inst <stamp>" up to fol
  * Installs the npm packages on the first run (fresh clone). Works on Windows, macOS, Linux.
  */
@@ -15,7 +16,13 @@ const STAGES = { lead: 'lead', leads: 'lead', onboarding: 'onboarding', cp: 'cp'
 
 const args = process.argv.slice(2).join(' ').trim().split(/\s+/).filter(Boolean);
 let until = 'fol';
-if (args.length && STAGES[args[args.length - 1].toLowerCase()]) until = STAGES[args.pop().toLowerCase()];
+// Disbursement can stop at a role: "disbursement:avp" (or "disbursement avp") = waiting for AVP. fin = before phase 2.
+const ROLES = { tl: 'TL', pmd: 'PMD', dh: 'PMD', coo: 'COO', avp: 'AVP', cad: 'AVP', vp: 'VP_VCM', vcm: 'VP_VCM', vp_vcm: 'VP_VCM', crco: 'CRCO', ceo: 'CEO', fin: 'FIN', phase2: 'FIN' };
+let waitAt = '';
+const last = (args[args.length - 1] || '').toLowerCase();
+if (/^(disb\w*)[:@](\w+)$/.test(last)) { const r = last.split(/[:@]/)[1]; if (!ROLES[r]) { console.error('Unknown role ' + r + '. Use one of: ' + Object.keys(ROLES).join(', ')); process.exit(1); } waitAt = ROLES[r]; until = 'disbursement'; args.pop(); }
+else if (ROLES[last] && /^disb/.test((args[args.length - 2] || '').toLowerCase())) { waitAt = ROLES[last]; until = 'disbursement'; args.splice(-2); }
+else if (args.length && STAGES[last]) until = STAGES[args.pop().toLowerCase()];
 const name = args.join(' ');
 
 if (!fs.existsSync(path.join(dir, 'node_modules', '@playwright', 'test'))) {
@@ -25,5 +32,6 @@ if (!fs.existsSync(path.join(dir, 'node_modules', '@playwright', 'test'))) {
 
 const env = { ...process.env, MANNUAL_UNTIL: until };
 if (name) env.MANNUAL_NAME = name;
+if (waitAt) env.MANNUAL_WAIT_AT = waitAt;
 const res = spawnSync('npx', ['playwright', 'test', 'tests/mannual.spec.ts', '--reporter=line'], { cwd: dir, env, stdio: 'inherit', shell: process.platform === 'win32' });
 process.exit(res.status ?? 1);

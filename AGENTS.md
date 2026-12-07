@@ -12,6 +12,9 @@ node b2b-lms-e2e/mannual.cjs <institution name> [lead|onboarding|cp|fol|disburse
 ```
 
 - Examples: `/mannual HSAM` → `node b2b-lms-e2e/mannual.cjs HSAM` (up to FOL); `/mannual HSM 2 cp` → `node b2b-lms-e2e/mannual.cjs HSM 2 cp`.
+- Disbursement: `disbursement` = whole chain + phase 2 (sulman.tariq: facility Active, client GL code, facility disbursement).
+  Stop where it waits for a role: `disbursement:avp` ("up to afnan"), `:tl`, `:pmd` (Department Head), `:coo`, `:vp`, `:crco`, `:ceo`, `:fin` (before phase 2).
+  e.g. "JHSM ko afnan tak" → `node b2b-lms-e2e/mannual.cjs JHSM disbursement:avp`.
 - No name given → leave it out (the script uses "Fast Inst <stamp>"). Module words: `lead`, `onboarding`, `cp`, `fol`, `disbursement` (default `fol`).
 - It creates the institution through the website's API with predefined data and approves it up to that module (~35 s to FOL, ~40 s to an approved disbursement).
   On a fresh clone the first run installs the npm packages itself (~1 min). Needs Node.js 18+.

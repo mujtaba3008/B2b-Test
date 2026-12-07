@@ -82,8 +82,17 @@ const constants = new Set();
   }
   related = r;
 }
-// Setup / admin data: every number in them is a constant.
-{ const r = related; related = null; for (const c of calls) if (/\/api\/(setup|admin)\//.test(c.url)) for (const t of respTokens(c)) constants.add(t); related = r; }
+// Setup / admin data read by the screens: every number in them is a constant
+// (not a setup WRITE such as a client GL code, and nothing that is about our institution).
+{
+  const r = related; related = null;
+  for (const c of calls) {
+    if (c.method !== 'GET' || !/\/api\/(setup|admin)\//.test(c.url)) continue;
+    if ((c.resp || '').includes(instName) || (c.resp || '').includes(stampTail)) continue;
+    for (const t of respTokens(c)) constants.add(t);
+  }
+  related = r;
+}
 const needed = new Set(writes);
 const produce = new Map(); // call -> tokens it must provide
 const providerOf = new Map(); // token -> index of the first call that returned it
@@ -98,6 +107,7 @@ for (let j = 0; j < calls.length; j++) {
     if (t.length >= 5) core.add(t);
   }
 }
+if (process.env.DEBUG_TOKEN) { const t = process.env.DEBUG_TOKEN; console.log("DEBUG", t, "constant:", constants.has(t), "provider:", providerOf.get(t), "firstWrite:", firstWriteIdx); }
 const need = (c, i) => {
   for (const tok of tokensOf(c)) {
     const j = providerOf.get(tok);
