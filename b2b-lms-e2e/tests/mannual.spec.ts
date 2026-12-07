@@ -1,10 +1,11 @@
 import { test } from '@playwright/test';
+import path from 'path';
 import { FastCreator, FastStage, STAGES } from '../shared/fast/runner';
 import { saveRunState } from '../shared/utils/state';
 
 /**
  * /mannual – FAST institution creation through the website's API (no browser), predefined data.
- *   MANNUAL_UNTIL=lead|onboarding|cp|fol   how far (default fol)
+ *   MANNUAL_UNTIL=lead|onboarding|cp|fol|disbursement   how far (default fol)
  *   MANNUAL_NAME="HSM 2"                   institution name (default "Fast Inst <stamp>")
  *   npm run mannual
  * Runs only when MANNUAL_UNTIL or MANNUAL_NAME is set, so normal test runs never trigger it.
@@ -20,7 +21,12 @@ test(`mannual: fast institution up to ${until}`, async () => {
   const name = process.env.MANNUAL_NAME?.trim() || `Fast Inst ${stamp}`;
   console.log(`\n/mannual: "${name}" -> ${until}`);
   const t0 = Date.now();
-  await new FastCreator(name, stamp).run(until);
+  await new FastCreator(name, stamp).run(until === 'disbursement' ? 'fol' : until);
+  if (until === 'disbursement') {
+    // Monitoring action plans, disbursement note, TL -> PMD -> COO -> AVP (CAD + covenant comments) -> VP_VCM -> CRCO -> CEO
+    console.log('  disbursement:');
+    await new FastCreator(name, stamp, path.join(__dirname, '../shared/fast/template-disbursement.json')).run('disbursement');
+  }
   saveRunState({ institution: name, contactName: 'Ali Khan', contactNumber: `03${stamp.slice(-9)}`, email: `auto${stamp}@example.com`, stamp } as never);
   console.log(`\n/mannual done: "${name}" is at ${until} (approved) in ${((Date.now() - t0) / 1000).toFixed(1)}s\n`);
 });

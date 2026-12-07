@@ -8,12 +8,12 @@ When the user's message contains **`/mannual`** (or "mannual"), run this at once
 without asking questions, without reading other files and without asking for permission:
 
 ```
-node b2b-lms-e2e/mannual.cjs <institution name> [lead|onboarding|cp|fol]
+node b2b-lms-e2e/mannual.cjs <institution name> [lead|onboarding|cp|fol|disbursement]
 ```
 
 - Examples: `/mannual HSAM` → `node b2b-lms-e2e/mannual.cjs HSAM` (up to FOL); `/mannual HSM 2 cp` → `node b2b-lms-e2e/mannual.cjs HSM 2 cp`.
-- No name given → leave it out (the script uses "Fast Inst <stamp>"). Module words: `lead`, `onboarding`, `cp`, `fol` (default `fol`).
-- It creates the institution through the website's API with predefined data and approves it up to that module (~35 s to FOL).
+- No name given → leave it out (the script uses "Fast Inst <stamp>"). Module words: `lead`, `onboarding`, `cp`, `fol`, `disbursement` (default `fol`).
+- It creates the institution through the website's API with predefined data and approves it up to that module (~35 s to FOL, ~40 s to an approved disbursement).
   On a fresh clone the first run installs the npm packages itself (~1 min). Needs Node.js 18+.
 - Reply in one or two lines in the user's language: name, module approved up to, time. On failure show the failing step line and stop.
 

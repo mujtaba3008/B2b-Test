@@ -23,12 +23,14 @@
 | 8 | **Field validation tests** (Leads, Onboarding) and negative tests | `npm run test:validation`, `npm run leads:negative`, `npm run onboarding:negative` |
 | 9 | **Validation report (Word .docx)** per module, from the live website: every field on every screen is tested (empty, spaces, digits in names, special characters, too long, wrong email / phone / CNIC…), with screenshots, the website's message per field, *before / now* comparison with the previous report, optional suggestions | `npm run validation-report` (see *Validation report*) |
 | 10 | **Test results by date**: after every run a readable result file is written to `results/<date>/` (test cases, steps, PASS / FAIL, error) | automatic |
-| 11 | **`/mannual` – fast institution** through the website's API (no browser, predefined data): Lead → Onboarding → CP → FOL approved in **~35 s** (UI run: ~14 min). Only unique values change (name, NTN, phone, email, CNIC, passport…) | `/mannual <name> <lead\|onboarding\|cp\|fol>` or `npm run mannual` |
+| 11 | **`/mannual` – fast institution** through the website's API (no browser, predefined data): Lead → Onboarding → CP → FOL approved in **~35 s**, up to an approved Disbursement (monitoring, note, 7-level chain incl. AVP CAD) in **~32–40 s** (UI run: ~17 min). Only unique values change (name, NTN, phone, email, CNIC, passport…) | `/mannual <name> <lead\|onboarding\|cp\|fol\|disbursement>` or `node run.cjs mannual …` |
 
 ### `/mannual` (fast creation)
 - In Claude Code: `/mannual HSM 2 cp` → creates "HSM 2" approved up to CP. Without a module it goes to `fol`; without a name it is "Fast Inst <stamp>".
 - Directly: `$env:MANNUAL_NAME="HSM 2"; $env:MANNUAL_UNTIL="cp"; npm run mannual`
 - Without the `/mannual` keyword, institutions are created with the normal Playwright UI scripts.
+- `/mannual JSM disbursement` → JSM up to an approved disbursement (monitoring plans, note, TL → PMD → COO → AVP with CAD + covenant comments → VP_VCM → CRCO → CEO).
+- Disbursement uses a second template, `shared/fast/template-disbursement.json` (rebuild: capture a UI disbursement run with `E2E_CAPTURE`, then `node shared/fast/build-template.cjs <file> template-disbursement.json`).
 - How it works: `shared/fast/template.json` holds the website's own API calls recorded from a real UI run; `shared/fast/runner.ts` replays them and learns the new IDs from each response.
 - If the website changes and `/mannual` fails: record a new UI run and rebuild the template:
   `$env:E2E_CAPTURE="$PWD\.artifacts\api-capture\clean.jsonl"; $env:E2E_STOP_AFTER="fol"; npm run test:e2e` then `npm run mannual:template`.

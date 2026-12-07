@@ -8,7 +8,7 @@ It asks: institution name → RO user → up to which module (Leads / Onboarding
 Commands:
 
 ```
-node run.cjs mannual <name> [lead|onboarding|cp|fol]   # fast institution through the API (~35 s to FOL)
+node run.cjs mannual <name> [lead|onboarding|cp|fol|disbursement]   # fast, through the API (~35 s, even disbursement)
 node run.cjs cp                                         # test one module: earlier modules made via API in seconds
 node run.cjs cp --name "HSM"                            # test a module on an existing institution
 node run.cjs full                                       # whole flow in the browser

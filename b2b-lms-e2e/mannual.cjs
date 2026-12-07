@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * /mannual – fast institution creation (website API replay, no browser).
- *   node b2b-lms-e2e/mannual.cjs <institution name> [lead|onboarding|cp|fol]
+ *   node b2b-lms-e2e/mannual.cjs <institution name> [lead|onboarding|cp|fol|disbursement]
  *   node b2b-lms-e2e/mannual.cjs HSAM cp
  *   node b2b-lms-e2e/mannual.cjs                 -> "Fast Inst <stamp>" up to fol
  * Installs the npm packages on the first run (fresh clone). Works on Windows, macOS, Linux.
@@ -11,7 +11,7 @@ const fs = require('fs');
 const path = require('path');
 
 const dir = __dirname;
-const STAGES = { lead: 'lead', leads: 'lead', onboarding: 'onboarding', cp: 'cp', credit: 'cp', 'credit-proposal': 'cp', fol: 'fol', 'offer-letter': 'fol' };
+const STAGES = { lead: 'lead', leads: 'lead', onboarding: 'onboarding', cp: 'cp', credit: 'cp', 'credit-proposal': 'cp', fol: 'fol', 'offer-letter': 'fol', disbursement: 'disbursement', disb: 'disbursement' };
 
 const args = process.argv.slice(2).join(' ').trim().split(/\s+/).filter(Boolean);
 let until = 'fol';

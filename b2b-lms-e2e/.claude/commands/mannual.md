@@ -1,6 +1,6 @@
 ---
 description: Fast institution creation through the website API (predefined data) up to a module
-argument-hint: "<institution name> [lead|onboarding|cp|fol]"
+argument-hint: "<institution name> [lead|onboarding|cp|fol|disbursement]"
 allowed-tools: Bash(node b2b-lms-e2e/mannual.cjs:*), Bash(node mannual.cjs:*)
 ---
 
@@ -10,7 +10,7 @@ Run this right away, without asking anything and without reading other files fir
 
 (If the current folder is already `b2b-lms-e2e`, run `node mannual.cjs $ARGUMENTS`.)
 
-- Arguments: institution name, then optionally the module to stop at: `lead`, `onboarding`, `cp` or `fol` (default `fol`). No name → "Fast Inst <stamp>".
+- Arguments: institution name, then optionally the module to stop at: `lead`, `onboarding`, `cp`, `fol` or `disbursement` (default `fol`). No name → "Fast Inst <stamp>".
 - The first run on a fresh clone installs the npm packages by itself (~1 min); later runs take ~35 s up to FOL.
 - Reply in one or two lines, in the user's language: institution name, module it is approved up to, time taken.
 - On failure: show the failing step line (`[n/N] ROLE METHOD url -> error`) and stop. Do not fall back to the browser scripts unless the user asks.

@@ -11,7 +11,7 @@ import { makePdf, pngFile } from '../utils/pdf';
  * IDs (lead, client, CP, tasks, documents…) are learnt from each response and put into the next calls.
  */
 
-export const STAGES = ['lead', 'onboarding', 'cp', 'fol'] as const;
+export const STAGES = ['lead', 'onboarding', 'cp', 'fol', 'disbursement'] as const;
 export type FastStage = (typeof STAGES)[number];
 
 interface Step {
@@ -182,13 +182,14 @@ export class FastCreator {
 
   /** Runs every call up to and including `until`. */
   async run(until: FastStage, log = console.log) {
-    const end = until === 'fol' ? this.t.steps.length : this.t.stageStart[STAGES[STAGES.indexOf(until) + 1]];
+    // 'fol' / 'disbursement' = every call of this template (the disbursement template is a separate file)
+    const end = until === 'fol' || until === 'disbursement' ? this.t.steps.length : this.t.stageStart[STAGES[STAGES.indexOf(until) + 1] as Exclude<FastStage, 'disbursement'>];
     const t0 = Date.now();
     let stage: FastStage = 'lead';
     for (let i = 0; i < end; i++) {
       const step = this.t.steps[i];
       const s = (Object.entries(this.t.stageStart) as [FastStage, number][]).filter(([, v]) => v <= i).pop()?.[0] ?? 'lead';
-      if (s !== stage) { log(`  ✓ ${stage} done (${((Date.now() - t0) / 1000).toFixed(1)}s)`); stage = s; }
+      if (s !== stage && until !== 'disbursement') { log(`  ✓ ${stage} done (${((Date.now() - t0) / 1000).toFixed(1)}s)`); stage = s; }
       // A read that must provide IDs may need a moment (the website creates records in the background): retry.
       for (let attempt = 1; ; attempt++) {
         const res = await this.send(step);
@@ -215,7 +216,7 @@ export class FastCreator {
         break;
       }
     }
-    log(`  ✓ ${stage} done (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
+    log(`  ✓ ${until === 'disbursement' ? 'disbursement' : stage} done (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
     await Promise.all([...this.ctx.values()].map((c) => c.dispose()));
   }
 }

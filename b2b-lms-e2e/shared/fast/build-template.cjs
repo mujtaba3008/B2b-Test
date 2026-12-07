@@ -60,26 +60,42 @@ function respTokens(c) {
 const isAppError = (c) => /^\s*\{\s*"error"\s*:/.test(c.resp || '');
 const writes = new Set(calls.filter((c) => c.method !== 'GET' && c.status && c.status < 400 && !isAppError(c)));
 const firstWriteIdx = calls.findIndex((c) => writes.has(c));
-const instName = JSON.parse(calls.find((c) => /save-lead/.test(c.url)).body).clntNm;
+// Institution name: from the lead creation, or (a capture that starts later, e.g. disbursement) from the data itself.
+const leadCall = calls.find((c) => /save-lead/.test(c.url));
+const instName = leadCall
+  ? JSON.parse(leadCall.body).clntNm
+  : ((calls.map((c) => `${c.body || ''} ${c.resp || ''}`).join(' ').match(/Auto Inst \d{13}/) || [])[0] || process.argv[4]);
+if (!instName) throw new Error('institution name not found: pass it as the 3rd argument');
 const stampTail = ((instName.match(/(\d{13})/) || [])[1] || 'none').slice(-6);
 const core = new Set(); // instance ids with 5+ digits (lead / client seq)
 related = (txt) => txt.includes(instName) || txt.includes(stampTail) || [...core].some((t) => new RegExp('(?<![0-9])' + t + '(?![0-9])').test(txt));
 // Numbers already in responses before the first write are constants (status keys, setup values), not IDs to learn.
 // List items are skipped here (nothing in a list is about our institution yet), so another record's IDs are not taken as constants.
+// A response that is about our institution (it already existed, e.g. a disbursement capture) holds IDs, not constants.
 const constants = new Set();
-for (let j = 0; j < firstWriteIdx; j++) for (const t of respTokens(calls[j])) constants.add(t);
+{
+  const r = related; related = () => false; // lists: no item counts as a constant source
+  for (let j = 0; j < firstWriteIdx; j++) {
+    const txt = calls[j].resp || '';
+    if (txt.includes(instName) || txt.includes(stampTail)) continue;
+    for (const t of respTokens(calls[j])) constants.add(t);
+  }
+  related = r;
+}
 // Setup / admin data: every number in them is a constant.
 { const r = related; related = null; for (const c of calls) if (/\/api\/(setup|admin)\//.test(c.url)) for (const t of respTokens(c)) constants.add(t); related = r; }
 const needed = new Set(writes);
 const produce = new Map(); // call -> tokens it must provide
 const providerOf = new Map(); // token -> index of the first call that returned it
-for (let j = firstWriteIdx; j < calls.length; j++) {
+for (let j = 0; j < calls.length; j++) {
   const p = calls[j];
   if (SKIP_PROVIDER.test(p.url) || !p.status || p.status >= 400) continue;
+  // Before the first write only responses about our institution can provide IDs.
+  if (j < firstWriteIdx && !(p.resp || '').includes(instName) && !(p.resp || '').includes(stampTail)) continue;
   for (const t of respTokens(p)) {
     if (constants.has(t) || providerOf.has(t)) continue;
     providerOf.set(t, j);
-    if (t.length >= 5 && writes.has(p)) core.add(t);
+    if (t.length >= 5) core.add(t);
   }
 }
 const need = (c, i) => {
@@ -109,8 +125,7 @@ for (const k of ['onboarding', 'cp', 'fol']) {
   stageStart[k] = s;
 }
 
-const lead = calls.find((c) => /save-lead/.test(c.url));
-const name = parse(lead.body).clntNm;
+const name = instName;
 const stamp = (name.match(/(\d{13})/) || [])[1];
 const template = {
   createdFrom: path.basename(src),
@@ -129,6 +144,7 @@ const template = {
     resp: produce.has(c) ? c.resp : undefined,
   })),
 };
-const out = path.join(__dirname, 'template.json');
+// 2nd argument: output file name in shared/fast (default template.json), e.g. template-disbursement.json
+const out = path.join(__dirname, process.argv[3] || 'template.json');
 fs.writeFileSync(out, JSON.stringify(template));
 console.log(`template: ${template.steps.length} calls (${[...writes].length} writes), stages ${JSON.stringify(stageStart)}, from "${name}" -> ${out}`);

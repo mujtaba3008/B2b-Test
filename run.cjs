@@ -2,7 +2,7 @@
 /**
  * ONE entry point for people and AI assistants. Sets everything up on the first run, then runs.
  *
- *   node run.cjs mannual <name> [lead|onboarding|cp|fol]   fast institution through the API (~35 s to FOL)
+ *   node run.cjs mannual <name> [lead|onboarding|cp|fol|disbursement]   fast through the API (~35 s, all modules)
  *   node run.cjs leads | onboarding | cp | fol | disbursement [--name "<institution>"]
  *        one module's UI test. Without --name, a fresh institution is first created through the API
  *        up to the previous module (seconds instead of minutes), then only this module runs in the browser.
@@ -77,7 +77,7 @@ async function interactive() {
   const stage = ['lead', 'onboarding', 'cp', 'fol', 'disbursement'][Number(await ask('   Choice', '4')) - 1] || 'fol';
   console.log('4) How?\n   1 = Fast (website API, seconds)   2 = Browser (UI test, minutes)');
   const fast = (await ask('   Choice', '1')) !== '2';
-  const show = !fast || stage === 'disbursement' ? /^y/i.test(await ask('5) Show the browser window? (y/n)', 'n')) : false;
+  const show = !fast ? /^y/i.test(await ask('5) Show the browser window? (y/n)', 'n')) : false;
   rl.close();
 
   const inst = name || `Auto Inst ${Date.now()}`;
@@ -86,11 +86,8 @@ async function interactive() {
   console.log(`\n> "${inst}" by ${ro} up to ${stage} (${fast ? 'fast' : 'browser'})\n`);
   const play = (args, extra) => spawnSync('npx', ['playwright', 'test', ...args, ...(show ? ['--headed'] : [])], { cwd: dir, stdio: 'inherit', shell: isWin, env: { ...env, ...extra } }).status ?? 1;
   if (fast) {
-    setup(stage === 'disbursement');
-    const until = stage === 'disbursement' ? 'fol' : stage;
-    const r = spawnSync('node', [path.join(dir, 'mannual.cjs'), inst, until], { stdio: 'inherit', env }).status ?? 1;
-    if (r !== 0 || stage !== 'disbursement') return r;
-    return play([SPEC.disbursement], { E2E_INSTITUTION: inst }); // disbursement has no API shortcut: browser
+    setup(false);
+    return spawnSync('node', [path.join(dir, 'mannual.cjs'), inst, stage], { stdio: 'inherit', env }).status ?? 1;
   }
   setup(true);
   return play([SPEC.full], { E2E_INSTITUTION: inst, E2E_STOP_AFTER: stage });
