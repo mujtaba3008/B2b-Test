@@ -203,6 +203,11 @@ export class FastCreator {
         // The website also reports some failures as HTTP 200 with {"error": "..."}.
         const appError = /^\s*\{\s*"error"\s*:/.test(text);
         if (res.status() >= 400 || appError) {
+          // A document type that the website has since removed from its setup: skip that upload.
+          if (/document not found against the doc type/i.test(text)) {
+            log(`  - [${i + 1}/${end}] document type ${step.form?.docTyp ?? ''} no longer on the website: upload skipped`);
+            break;
+          }
           if (step.method === 'GET' && attempt < 8) { await new Promise((r) => setTimeout(r, 1000)); continue; }
           // Server briefly down / restarting (gateway errors): wait and try again.
           if ([502, 503, 504].includes(res.status()) && attempt < 12) {

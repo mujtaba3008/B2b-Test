@@ -78,6 +78,8 @@ const constants = new Set();
   for (let j = 0; j < firstWriteIdx; j++) {
     const txt = calls[j].resp || '';
     if (txt.includes(instName) || txt.includes(stampTail)) continue;
+    // Notifications mention IDs of all kinds of records: never a source of constants.
+    if (/\/api\/ntfctn\/|\/ws\/info/.test(calls[j].url)) continue;
     for (const t of respTokens(calls[j])) constants.add(t);
   }
   related = r;
@@ -107,7 +109,7 @@ for (let j = 0; j < calls.length; j++) {
     if (t.length >= 5) core.add(t);
   }
 }
-if (process.env.DEBUG_TOKEN) { const t = process.env.DEBUG_TOKEN; console.log("DEBUG", t, "constant:", constants.has(t), "provider:", providerOf.get(t), "firstWrite:", firstWriteIdx); }
+
 const need = (c, i) => {
   for (const tok of tokensOf(c)) {
     const j = providerOf.get(tok);
