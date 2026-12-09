@@ -139,7 +139,9 @@ export async function runApprovalStage(browser: Browser, d: StageDef): Promise<b
       await approveAt(browser, d, d.chain.map((_, i) => i), d.restart === 'adaptive');
       return true;
     }
-    note(`${d.label} for "${d.institution}" was ${kind === 'reject' ? 'rejected' : 'sent back'} by ${name}. It is now with ${owner}; continue on the website.`);
+    note(kind === 'reject'
+      ? `${d.label} for "${d.institution}" was PERMANENTLY rejected by ${name}. The record is closed (status Rejected); it cannot be resubmitted.`
+      : `${d.label} for "${d.institution}" was sent back by ${name}. It is now with ${owner}; correct and resubmit on the website.`);
     return false;
   }
   if (!plan.complete) {
