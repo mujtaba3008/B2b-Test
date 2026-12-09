@@ -159,7 +159,8 @@ export class OnboardingPage extends BasePage {
     // TC-O-133: the maker really corrects data before resubmitting (Registered Address), then checks it stuck.
     await this.openTab(T.corporate);
     const address = this.page.getByRole('textbox', { name: /registered address/i });
-    const corrected = `Office ${this.digits(3)}, Main Boulevard, Gulberg, Lahore (corrected)`;
+    // Site rule (Dec-2026): only letters, digits, spaces and # , - / . are allowed in the address.
+    const corrected = `Office ${this.digits(3)}, Main Boulevard, Gulberg, Lahore - corrected`;
     await address.fill(corrected);
     await this.saveStep(/save & continue/i, 'Onboarding: correction saved (Registered Address)');
     await this.openTab(T.corporate);

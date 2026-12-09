@@ -92,7 +92,8 @@ async function rejectEach(browser: Browser, d: StageDef, value: string): Promise
         return i;
       });
   if (!d.resubmit) throw new Error(`E2E_REJECT_EACH needs a resubmit step; ${d.label} has none.`);
-  const order = [...new Set(idx)].sort((a, b) => a - b);
+  // E2E_REJECT_DONE=1: the send backs already happened (continuing an interrupted run): only resubmit + full approval.
+  const order = env('E2E_REJECT_DONE') === '1' ? [] : [...new Set(idx)].sort((a, b) => a - b);
   console.log(`  ${d.label}: reject at ${order.map((i) => roleLabel(d.chain, i)).join(', ')}, resubmitting after each`);
   // A stage with Send Back uses it (the record returns to the maker); otherwise a plain rejection.
   const kind = d.sentBackTo ? 'sendBack' : 'reject';

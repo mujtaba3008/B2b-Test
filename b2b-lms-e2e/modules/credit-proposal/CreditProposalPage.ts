@@ -49,6 +49,8 @@ export class CreditProposalPage extends BasePage {
         if (all.length && !left.length) break; // every title added
         const empty = used.findIndex((u) => !u || /^select title$/i.test(u));
         if (empty < 0) {
+          // The site disables "+ Add Highlight" when no more highlights are allowed: stop adding.
+          if (!(await btn(/add highlight/i).isEnabled().catch(() => false))) break;
           await btn(/add highlight/i).click();
           await this.waitIdle();
           continue; // re-read the cards, then fill the new one
@@ -83,9 +85,14 @@ export class CreditProposalPage extends BasePage {
         await this.saveStep(/^\s*add term\s*$/i, 'repayment term added', dlg);
       }
       // Section limits from the site: fee < 1, grace 0-999, installments 1-999, exposure a number.
+      // Site rule (Dec-2026): repayment starts in the disbursement month (this month) + grace (6) months,
+      // and ends after 12 quarterly instalments (start + 33 months).
+      const now = new Date();
+      const rpStart = new Date(now.getFullYear(), now.getMonth() + 6, 1);
+      const rpEnd = new Date(now.getFullYear(), now.getMonth() + 6 + 33, 1);
       await this.autoFill(p.locator('main').last(), [
-        [/repayment start|first repayment|start date/i, addDays(30)], // must not be before the disbursement start (today)
-        [/repayment end|end date|maturity/i, addDays(365 * 3)], // must be after the repayment start
+        [/repayment start|first repayment|start date/i, rpStart],
+        [/repayment end|end date|maturity/i, rpEnd],
         [/ensurance|insurance|fee/i, '0.5'], [/grace/i, '6'], [/installment/i, '12'],
         [/exposure|amount|limit/i, '10000000'], [/rate|spread|%|markup/i, '3'], [/tenor|tenure|months/i, '36'],
       ]);
