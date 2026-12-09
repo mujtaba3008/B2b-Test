@@ -147,12 +147,38 @@ export class FastCreator {
     return missing;
   }
 
+  /**
+   * Website rule (Dec-2026): repayment must start in the month of the first proposed disbursement + grace months,
+   * and end after the last instalment (quarterly = every 3 months). Sets rpStrtDt / rpEndDt to match.
+   */
+  private repaymentDates(data: Record<string, J>) {
+    const dsb = this.t.steps.find((s) => /prpsd-dsbmnt$/.test(s.url))?.body?.match(/"schMth":"(\d{4})-(\d{2})/);
+    const grace = Number(data.grcPrd ?? 0);
+    const n = Number(data.noOfInstlmnt ?? 0);
+    if (!dsb || !n) return;
+    const every = ({ 11: 3, 12: 6, 13: 12 } as Record<number, number>)[Number(data.rpymntFrqncy)] ?? 3;
+    const p = (x: number) => String(x).padStart(2, '0');
+    const month = (add: number) => { const d = new Date(Number(dsb[1]), Number(dsb[2]) - 1 + add, 1); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-01`; };
+    data.rpStrtDt = month(grace);
+    data.rpEndDt = month(grace + (n - 1) * every);
+  }
+
   // ---------- HTTP ----------
   private async as(role: Role): Promise<APIRequestContext> {
     if (this.ctx.has(role)) return this.ctx.get(role)!;
     const kc = await request.newContext({ ignoreHTTPSErrors: true });
-    const res = await kc.post(KC_TOKEN_URL, { form: { grant_type: 'password', client_id: KC_CLIENT_ID, username: USERS[role], password: PASS, scope: 'openid' } });
-    const token = (await res.json().catch(() => ({})))?.access_token;
+    // Login, retried on a dropped connection (ECONNRESET / socket hang up).
+    let res!: Awaited<ReturnType<APIRequestContext['post']>>;
+    for (let attempt = 1; ; attempt++) {
+      try {
+        res = await kc.post(KC_TOKEN_URL, { form: { grant_type: 'password', client_id: KC_CLIENT_ID, username: USERS[role], password: PASS, scope: 'openid' } });
+        break;
+      } catch (e) {
+        if (attempt >= 3) throw e;
+        await new Promise((r) => setTimeout(r, 3000));
+      }
+    }
+    const token = ((await res.json().catch(() => ({}))) as { access_token?: string })?.access_token;
     await kc.dispose();
     if (!token) throw new Error(`login failed for ${role} (${USERS[role]}): HTTP ${res.status()}`);
     const c = await request.newContext({ baseURL: BASE_URL, ignoreHTTPSErrors: true, extraHTTPHeaders: { Authorization: `Bearer ${token}` } });
@@ -176,6 +202,7 @@ export class FastCreator {
       return api.fetch(url, { method: step.method, multipart });
     }
     const data = step.body === undefined ? undefined : this.subst(parse(step.body) ?? step.body);
+    if (/save-trm-params/.test(step.url) && isObj(data)) this.repaymentDates(data);
     if (process.env.MANNUAL_TRACE?.split(',').includes(String(this.t.steps.indexOf(step)))) console.log(`    TRACE ${url} SENT ${JSON.stringify(data).slice(0, 700)}`);
     return api.fetch(url, { method: step.method, data });
   }
