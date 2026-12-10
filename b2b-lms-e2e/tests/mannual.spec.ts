@@ -38,5 +38,5 @@ test(`mannual: fast institution up to ${until}`, async () => {
     if (process.env.MANNUAL_WAIT_AT) console.log(`  -> waiting for ${process.env.MANNUAL_WAIT_AT} on the website`);
   }
   saveRunState({ institution: name, contactName: 'Ali Khan', contactNumber: `03${stamp.slice(-9)}`, email: `auto${stamp}@example.com`, stamp } as never);
-  console.log(`\n/mannual done: "${name}" is at ${until}${process.env.MANNUAL_WAIT_AT ? ` (waiting for ${process.env.MANNUAL_WAIT_AT})` : ' (approved)'} in ${((Date.now() - t0) / 1000).toFixed(1)}s\n`);
+  console.log(`\n/mannual done: "${name}" is at ${until}${process.env.MANNUAL_WAIT_AT ? ` (waiting for ${process.env.MANNUAL_WAIT_AT})` : process.env.MANNUAL_DRAFT === '1' ? ' (filled, NOT submitted)' : ' (approved)'} in ${((Date.now() - t0) / 1000).toFixed(1)}s\n`);
 });

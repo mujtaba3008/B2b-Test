@@ -294,6 +294,12 @@ export class FastCreator {
     // Already submitted and waiting with an approver: start at that approver's step.
     if (begin > 0) begin = (await this.pendingStart(from, begin, log)) ?? begin;
     if (begin > 0) await this.learnExisting(begin, log);
+    // MANNUAL_DRAFT=1: fill the last stage but stop before its submit (no approval chain).
+    if (process.env.MANNUAL_DRAFT === '1' && until !== 'fol' && until !== 'disbursement') {
+      const st = this.t.stageStart[until as Exclude<FastStage, 'disbursement'>];
+      const sub = this.t.steps.findIndex((x, k) => k >= st && k < end && x.method !== 'GET' && /submit/i.test(x.url));
+      if (sub > 0) end = sub;
+    }
     let stage: FastStage = from === 'disbursement' ? 'lead' : from;
     for (let i = begin; i < end; i++) {
       const step = this.t.steps[i];

@@ -19,6 +19,9 @@ let until = 'fol';
 // Disbursement can stop at a role: "disbursement:avp" (or "disbursement avp") = waiting for AVP. fin = before phase 2.
 const ROLES = { tl: 'TL', pmd: 'PMD', dh: 'PMD', coo: 'COO', avp: 'AVP', cad: 'AVP', vp: 'VP_VCM', vcm: 'VP_VCM', vp_vcm: 'VP_VCM', crco: 'CRCO', ceo: 'CEO', fin: 'FIN', phase2: 'FIN' };
 let waitAt = '';
+let draft = false;
+// "cp:draft" / "onboarding:draft": fill the module but do not submit it (no approvals).
+if (/^(cp|credit|onboarding):(draft|fill|nosubmit)$/i.test(args[args.length - 1] || '')) { draft = true; args[args.length - 1] = args[args.length - 1].split(':')[0]; }
 const last = (args[args.length - 1] || '').toLowerCase();
 if (/^(disb\w*)[:@](\w+)$/.test(last)) { const r = last.split(/[:@]/)[1]; if (!ROLES[r]) { console.error('Unknown role ' + r + '. Use one of: ' + Object.keys(ROLES).join(', ')); process.exit(1); } waitAt = ROLES[r]; until = 'disbursement'; args.pop(); }
 else if (ROLES[last] && /^disb/.test((args[args.length - 2] || '').toLowerCase())) { waitAt = ROLES[last]; until = 'disbursement'; args.splice(-2); }
@@ -33,5 +36,6 @@ if (!fs.existsSync(path.join(dir, 'node_modules', '@playwright', 'test'))) {
 const env = { ...process.env, MANNUAL_UNTIL: until };
 if (name) env.MANNUAL_NAME = name;
 if (waitAt) env.MANNUAL_WAIT_AT = waitAt;
+if (draft) env.MANNUAL_DRAFT = '1';
 const res = spawnSync('npx', ['playwright', 'test', 'tests/mannual.spec.ts', '--reporter=line'], { cwd: dir, env, stdio: 'inherit', shell: process.platform === 'win32' });
 process.exit(res.status ?? 1);
