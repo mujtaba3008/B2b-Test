@@ -186,7 +186,10 @@ export class FastCreator {
 
   /** Replays the read calls before `begin` (those that need no ID) and learns every ID of our institution in them. */
   private async learnExisting(begin: number, log: (m: string) => void) {
-    for (let i = 0; i < begin; i++) {
+    // also the read calls at the very start of the stage (e.g. the approved-leads list that gives the onboarding id)
+    let upto = begin;
+    while (upto < this.t.steps.length && this.t.steps[upto].method === 'GET') upto++;
+    for (let i = 0; i < upto; i++) {
       const st = this.t.steps[i];
       if (st.method !== 'GET' || !st.resp || /(?<![w.])d{3,6}(?![w.d])/.test(st.url.split('?')[0])) continue;
       const res = await this.send(st);
@@ -224,9 +227,12 @@ export class FastCreator {
       if ((list as J[]).some(has)) throw new Error(`"${this.name}" exists but its lead is not approved yet: approve the lead first (or use a new name)`);
       return undefined;
     }
+    // 765 = rejected (permanent): nothing can continue.
+    if (Number(lead.stsKey) === 765) throw new Error(`"${this.name}": onboarding was REJECTED on the website; it cannot continue. Use a new name.`);
     if (Number(lead.stsKey) !== 902) return 'onboarding';
     const cps = await get('RO', '/api/crdt-prpsl/get-crd-list');
     const cp = (Array.isArray(cps) ? cps : []).find(has);
+    if (cp && Number(cp.stsKey) === 765) throw new Error(`"${this.name}": credit proposal was REJECTED on the website; it cannot continue. Use a new name.`);
     if (!cp || Number(cp.stsKey) !== 902) return 'cp';
     const fols = await get('AM', '/api/crdt-prpsl/get-crdt-fo-ltr');
     const fol = (Array.isArray(fols) ? fols : []).find(has);
