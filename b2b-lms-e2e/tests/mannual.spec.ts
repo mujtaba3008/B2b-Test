@@ -21,9 +21,18 @@ test(`mannual: fast institution up to ${until}`, async () => {
   const name = process.env.MANNUAL_NAME?.trim() || `Fast Inst ${stamp}`;
   console.log(`\n/mannual: "${name}" -> ${until}`);
   const t0 = Date.now();
-  await new FastCreator(name, stamp).run(until === 'disbursement' ? 'fol' : until);
+  // A name that is already on the website: continue that institution from where it stands.
+  const main = new FastCreator(name, stamp);
+  const from = await main.detectStage();
+  if (from) console.log(`  existing institution: continuing from ${from}`);
+  const order = [...STAGES];
+  if (from && order.indexOf(from as FastStage) > order.indexOf(until)) {
+    console.log(`  "${name}" is already past ${until} (next: ${from}); nothing to do.`);
+    return;
+  }
+  if (from !== 'disbursement') await main.run(until === 'disbursement' ? 'fol' : until, console.log, undefined, (from as FastStage) ?? 'lead');
   if (until === 'disbursement') {
-    // Monitoring action plans, disbursement note, TL -> PMD -> COO -> AVP (CAD + covenant comments) -> VP_VCM -> CRCO -> CEO
+    // Monitoring action plans, disbursement note, TL -> PMD -> COO -> AVP (CAD + covenant comments) -> VP_VCM -> CRCO -> CEO, phase 2
     console.log('  disbursement:');
     await new FastCreator(name, stamp, path.join(__dirname, '../shared/fast/template-disbursement.json')).run('disbursement', console.log, process.env.MANNUAL_WAIT_AT || undefined);
     if (process.env.MANNUAL_WAIT_AT) console.log(`  -> waiting for ${process.env.MANNUAL_WAIT_AT} on the website`);

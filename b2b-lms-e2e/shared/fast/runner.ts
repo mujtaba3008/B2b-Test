@@ -163,6 +163,77 @@ export class FastCreator {
     data.rpEndDt = month(grace + (n - 1) * every);
   }
 
+  /** If the stage was submitted and an approver holds the task, the index of that approver's first step after the submit. */
+  private async pendingStart(from: FastStage, begin: number, log: (m: string) => void): Promise<number | undefined> {
+    const next = STAGES[STAGES.indexOf(from) + 1] as Exclude<FastStage, 'disbursement'> | undefined;
+    const end = next && this.t.stageStart[next] > 0 ? this.t.stageStart[next] : this.t.steps.length;
+    let submit = -1;
+    for (let i = begin; i < end; i++) if (this.t.steps[i].method !== 'GET' && /submit/i.test(this.t.steps[i].url)) submit = i;
+    if (submit < 0) return undefined;
+    const seen = new Set<string>();
+    for (let i = submit + 1; i < end; i++) {
+      const role = this.t.steps[i].role;
+      if (role === 'RO' || seen.has(role)) continue;
+      seen.add(role);
+      const r = await (await this.as(role)).get('/api/tsk/get-my-tsks');
+      if ((await r.text()).includes(`"${this.name}"`)) {
+        log(`  - already submitted: waiting with ${role}, continuing from there`);
+        return i;
+      }
+    }
+    return undefined;
+  }
+
+  /** Replays the read calls before `begin` (those that need no ID) and learns every ID of our institution in them. */
+  private async learnExisting(begin: number, log: (m: string) => void) {
+    for (let i = 0; i < begin; i++) {
+      const st = this.t.steps[i];
+      if (st.method !== 'GET' || !st.resp || /(?<![w.])d{3,6}(?![w.d])/.test(st.url.split('?')[0])) continue;
+      const res = await this.send(st);
+      if (res.status() >= 400) continue;
+      this.learnAll(st, await res.text());
+    }
+    log(`  - existing institution: ${this.map.size} IDs learnt from the website`);
+  }
+  private learnAll(step: Step, newText: string) {
+    const o = parse(step.resp); const n = parse(newText);
+    if (o === undefined || n === undefined) return;
+    const tail = this.oldStamp.slice(-6);
+    const walk = (v: J, trail: (string | number)[], ours: boolean, inList: boolean) => {
+      if (idLike(v)) {
+        if ((ours || !inList) && !this.map.has(String(v))) { const val = this.follow(o, n, trail); if (val !== undefined && val !== null) this.map.set(String(v), String(val)); }
+      } else if (Array.isArray(v)) {
+        v.forEach((x, i) => { const t = JSON.stringify(x); walk(x, [...trail, i], t.includes(this.oldName) || t.includes(tail), true); });
+      } else if (isObj(v)) Object.entries(v).forEach(([k, x]) => walk(x, [...trail, k], ours, inList));
+    };
+    walk(o, [], false, false);
+  }
+
+  /**
+   * Where an existing institution stands. Returns the stage to continue from, or undefined if the name is not on the website.
+   * Status 902 = approved.
+   */
+  async detectStage(): Promise<FastStage | 'done' | undefined> {
+    const get = async (role: Role, p: string) => { const r = await (await this.as(role)).get(p); try { return JSON.parse(await r.text()); } catch { return undefined; } };
+    const has = (x: J) => JSON.stringify(x).includes(`"${this.name}"`);
+    const leads = await get('RO', '/api/leads/get-aprvd-lead-list');
+    const lead = (Array.isArray(leads) ? leads : []).find(has);
+    if (!lead) {
+      const all = await get('RO', '/api/leads/get-lead-list');
+      const list = Array.isArray(all) ? all : (all?.content ?? all?.data ?? []);
+      if ((list as J[]).some(has)) throw new Error(`"${this.name}" exists but its lead is not approved yet: approve the lead first (or use a new name)`);
+      return undefined;
+    }
+    if (Number(lead.stsKey) !== 902) return 'onboarding';
+    const cps = await get('RO', '/api/crdt-prpsl/get-crd-list');
+    const cp = (Array.isArray(cps) ? cps : []).find(has);
+    if (!cp || Number(cp.stsKey) !== 902) return 'cp';
+    const fols = await get('AM', '/api/crdt-prpsl/get-crdt-fo-ltr');
+    const fol = (Array.isArray(fols) ? fols : []).find(has);
+    if (!fol || Number(fol.stsKey) !== 902) return 'fol';
+    return 'disbursement';
+  }
+
   // ---------- HTTP ----------
   private async as(role: Role): Promise<APIRequestContext> {
     if (this.ctx.has(role)) return this.ctx.get(role)!;
@@ -209,7 +280,7 @@ export class FastCreator {
 
   /** Runs every call up to and including `until`. */
   /** waitAt: stop when the record is waiting for this role (e.g. AVP), before any of its calls. */
-  async run(until: FastStage, log = console.log, waitAt?: string) {
+  async run(until: FastStage, log = console.log, waitAt?: string, from: FastStage = 'lead') {
     // 'fol' / 'disbursement' = every call of this template (the disbursement template is a separate file)
     let end = until === 'fol' || until === 'disbursement' ? this.t.steps.length : this.t.stageStart[STAGES[STAGES.indexOf(until) + 1] as Exclude<FastStage, 'disbursement'>];
     if (waitAt) {
@@ -218,8 +289,13 @@ export class FastCreator {
       end = i;
     }
     const t0 = Date.now();
-    let stage: FastStage = 'lead';
-    for (let i = 0; i < end; i++) {
+    // Existing institution: learn its IDs from the read calls of the earlier stages, then start at `from`.
+    let begin = from === 'lead' || from === 'disbursement' ? 0 : this.t.stageStart[from];
+    // Already submitted and waiting with an approver: start at that approver's step.
+    if (begin > 0) begin = (await this.pendingStart(from, begin, log)) ?? begin;
+    if (begin > 0) await this.learnExisting(begin, log);
+    let stage: FastStage = from === 'disbursement' ? 'lead' : from;
+    for (let i = begin; i < end; i++) {
       const step = this.t.steps[i];
       const s = (Object.entries(this.t.stageStart) as [FastStage, number][]).filter(([, v]) => v <= i).pop()?.[0] ?? 'lead';
       if (s !== stage && until !== 'disbursement') { log(`  ✓ ${stage} done (${((Date.now() - t0) / 1000).toFixed(1)}s)`); stage = s; }

@@ -11,6 +11,7 @@ Run this right away, without asking anything and without reading other files fir
 (If the current folder is already `b2b-lms-e2e`, run `node mannual.cjs $ARGUMENTS`.)
 
 - Disbursement can stop where it waits for a role: `disbursement:avp` (up to Afnan), `:tl`, `:pmd`, `:coo`, `:vp`, `:crco`, `:ceo`, `:fin` (before phase 2). Plain `disbursement` = whole chain + phase 2.
+- **Existing institution:** if the name is already on the website, the script continues THAT institution from where it stands (onboarding / CP / FOL / disbursement, also when it waits with an approver) up to the module asked, with the same hard-coded data. e.g. `/mannual Fast Inst 1796886225662 cp`.
 - Arguments: institution name, then optionally the module to stop at: `lead`, `onboarding`, `cp`, `fol` or `disbursement` (default `fol`). No name → "Fast Inst <stamp>".
 - The first run on a fresh clone installs the npm packages by itself (~1 min); later runs take ~35 s up to FOL.
 - Reply in one or two lines, in the user's language: institution name, module it is approved up to, time taken.
