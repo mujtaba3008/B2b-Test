@@ -32,6 +32,7 @@
 - `/mannual JSM disbursement` → JSM up to an approved disbursement (monitoring plans, note, TL → PMD → COO → AVP with CAD + covenant comments → VP_VCM → CRCO → CEO) **and phase 2** (sulman.tariq: facility Active, client GL code, facility disbursement), ~50 s in all.
 - **Existing institution:** if the name is already on the website, the script continues THAT institution from where it stands (onboarding / CP / FOL / disbursement, also when it waits with an approver) up to the module asked, with the same hard-coded data. e.g. `/mannual Fast Inst 1796886225662 cp`.
 - **Fill without approvals:** `cp:draft` (or `onboarding:draft`) fills the module with data and stops BEFORE submit, e.g. `/mannual JSM cp:draft` = CP filled, no approval hierarchy.
+- **Stop inside a module at an approver:** `onboarding:<role>`, `cp:<role>`, `fol:<role>` (roles: tl, pmd, co, cm, vp, crco, sa, am). e.g. "Ayesha (CO) tak approve" → `cp:cm` (TL, PMD, CO approved; waiting for CM).
 - Stop where the disbursement waits for a role: `/mannual JHSM disbursement:avp` (waiting for Afnan), also `:tl`, `:pmd`, `:coo`, `:vp`, `:crco`, `:ceo`, `:fin` (approved, before phase 2).
 - Disbursement uses a second template, `shared/fast/template-disbursement.json` (rebuild: capture a UI disbursement run with `E2E_CAPTURE`, then `node shared/fast/build-template.cjs <file> template-disbursement.json`).
 - How it works: `shared/fast/template.json` holds the website's own API calls recorded from a real UI run; `shared/fast/runner.ts` replays them and learns the new IDs from each response.

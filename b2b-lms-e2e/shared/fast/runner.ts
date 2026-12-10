@@ -284,7 +284,9 @@ export class FastCreator {
     // 'fol' / 'disbursement' = every call of this template (the disbursement template is a separate file)
     let end = until === 'fol' || until === 'disbursement' ? this.t.steps.length : this.t.stageStart[STAGES[STAGES.indexOf(until) + 1] as Exclude<FastStage, 'disbursement'>];
     if (waitAt) {
-      const i = this.t.steps.findIndex((s) => s.role === waitAt);
+      // look inside the last stage only (e.g. CM also approves onboarding, but cp:cm means the CP waiting for CM)
+      const from0 = until === 'fol' || until === 'disbursement' ? (until === 'fol' && this.t.stageStart.fol > 0 ? this.t.stageStart.fol : 0) : this.t.stageStart[until];
+      const i = this.t.steps.findIndex((s, k) => k >= from0 && s.role === waitAt);
       if (i < 0) throw new Error(`no step for role ${waitAt} in this template (roles: ${[...new Set(this.t.steps.map((s) => s.role))].join(', ')})`);
       end = i;
     }

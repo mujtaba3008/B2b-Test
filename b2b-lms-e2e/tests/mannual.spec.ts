@@ -30,7 +30,9 @@ test(`mannual: fast institution up to ${until}`, async () => {
     console.log(`  "${name}" is already past ${until} (next: ${from}); nothing to do.`);
     return;
   }
-  if (from !== 'disbursement') await main.run(until === 'disbursement' ? 'fol' : until, console.log, undefined, (from as FastStage) ?? 'lead');
+  // cp:cm / onboarding:co / fol:sa -> stop where this module waits for that role
+  const waitInMain = until !== 'disbursement' ? process.env.MANNUAL_WAIT_AT || undefined : undefined;
+  if (from !== 'disbursement') await main.run(until === 'disbursement' ? 'fol' : until, console.log, waitInMain, (from as FastStage) ?? 'lead');
   if (until === 'disbursement') {
     // Monitoring action plans, disbursement note, TL -> PMD -> COO -> AVP (CAD + covenant comments) -> VP_VCM -> CRCO -> CEO, phase 2
     console.log('  disbursement:');

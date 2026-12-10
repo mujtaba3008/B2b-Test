@@ -17,11 +17,14 @@ const STAGES = { lead: 'lead', leads: 'lead', onboarding: 'onboarding', cp: 'cp'
 const args = process.argv.slice(2).join(' ').trim().split(/\s+/).filter(Boolean);
 let until = 'fol';
 // Disbursement can stop at a role: "disbursement:avp" (or "disbursement avp") = waiting for AVP. fin = before phase 2.
-const ROLES = { tl: 'TL', pmd: 'PMD', dh: 'PMD', coo: 'COO', avp: 'AVP', cad: 'AVP', vp: 'VP_VCM', vcm: 'VP_VCM', vp_vcm: 'VP_VCM', crco: 'CRCO', ceo: 'CEO', fin: 'FIN', phase2: 'FIN' };
+const ROLES = { tl: 'TL', pmd: 'PMD', dh: 'PMD', co: 'CO', cm: 'CM', coo: 'COO', avp: 'AVP', cad: 'AVP', vp: 'VP_VCM', vcm: 'VP_VCM', vp_vcm: 'VP_VCM', crco: 'CRCO', ceo: 'CEO', fin: 'FIN', phase2: 'FIN', sa: 'SA', am: 'AM' };
 let waitAt = '';
 let draft = false;
 // "cp:draft" / "onboarding:draft": fill the module but do not submit it (no approvals).
 if (/^(cp|credit|onboarding):(draft|fill|nosubmit)$/i.test(args[args.length - 1] || '')) { draft = true; args[args.length - 1] = args[args.length - 1].split(':')[0]; }
+// "onboarding:co" / "cp:cm" / "fol:sa": stop where that module waits for the role.
+const m2 = (args[args.length - 1] || '').toLowerCase().match(/^(onboarding|cp|credit|fol):(\w+)$/);
+if (m2 && ROLES[m2[2]]) { waitAt = ROLES[m2[2]]; args[args.length - 1] = m2[1] === 'credit' ? 'cp' : m2[1]; }
 const last = (args[args.length - 1] || '').toLowerCase();
 if (/^(disb\w*)[:@](\w+)$/.test(last)) { const r = last.split(/[:@]/)[1]; if (!ROLES[r]) { console.error('Unknown role ' + r + '. Use one of: ' + Object.keys(ROLES).join(', ')); process.exit(1); } waitAt = ROLES[r]; until = 'disbursement'; args.pop(); }
 else if (ROLES[last] && /^disb/.test((args[args.length - 2] || '').toLowerCase())) { waitAt = ROLES[last]; until = 'disbursement'; args.splice(-2); }
