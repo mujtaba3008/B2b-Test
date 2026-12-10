@@ -14,7 +14,19 @@ const path = require('path');
 const dir = __dirname;
 const STAGES = { lead: 'lead', leads: 'lead', onboarding: 'onboarding', cp: 'cp', credit: 'cp', 'credit-proposal': 'cp', fol: 'fol', 'offer-letter': 'fol', disbursement: 'disbursement', disb: 'disbursement' };
 
-const args = process.argv.slice(2).join(' ').trim().split(/\s+/).filter(Boolean);
+// --ubo Ghaffar --director Shoaib --key Jamal Khan : names of the people added in onboarding.
+const FLAGS = { '--ubo': 'MANNUAL_UBO', '--director': 'MANNUAL_DIRECTOR', '--key': 'MANNUAL_KEY' };
+const isModuleWord = (t) => /^(lead|leads|onboarding|cp|credit|fol|disb\w*)([:@]\w+)?$/i.test(t);
+const people = {};
+const args = [];
+const tokens = process.argv.slice(2).join(' ').trim().split(/\s+/).filter(Boolean);
+for (let i = 0; i < tokens.length; i++) {
+  const env = FLAGS[tokens[i].toLowerCase()];
+  if (!env) { args.push(tokens[i]); continue; }
+  const words = [];
+  while (i + 1 < tokens.length && !FLAGS[tokens[i + 1].toLowerCase()] && !(isModuleWord(tokens[i + 1]) && i + 2 >= tokens.length)) words.push(tokens[++i]);
+  people[env] = words.join(' ').replace(/^"|"$/g, '');
+}
 let until = 'fol';
 // Disbursement can stop at a role: "disbursement:avp" (or "disbursement avp") = waiting for AVP. fin = before phase 2.
 const ROLES = { tl: 'TL', pmd: 'PMD', dh: 'PMD', co: 'CO', cm: 'CM', coo: 'COO', avp: 'AVP', cad: 'AVP', vp: 'VP_VCM', vcm: 'VP_VCM', vp_vcm: 'VP_VCM', crco: 'CRCO', ceo: 'CEO', fin: 'FIN', phase2: 'FIN', sa: 'SA', am: 'AM' };
@@ -40,5 +52,7 @@ const env = { ...process.env, MANNUAL_UNTIL: until };
 if (name) env.MANNUAL_NAME = name;
 if (waitAt) env.MANNUAL_WAIT_AT = waitAt;
 if (draft) env.MANNUAL_DRAFT = '1';
+Object.assign(env, people);
+if (Object.keys(people).length) console.log('people:', JSON.stringify(people));
 const res = spawnSync('npx', ['playwright', 'test', 'tests/mannual.spec.ts', '--reporter=line'], { cwd: dir, env, stdio: 'inherit', shell: process.platform === 'win32' });
 process.exit(res.status ?? 1);

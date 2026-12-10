@@ -49,6 +49,10 @@ export class FastCreator {
   private text(s: string): string {
     let out = s.split(this.oldName).join(this.name);
     for (let k = this.oldStamp.length; k >= 5; k--) out = out.split(this.oldStamp.slice(-k)).join(this.stamp.slice(-k));
+    // People's names given by the user (MANNUAL_UBO / MANNUAL_DIRECTOR / MANNUAL_KEY) replace the recorded ones.
+    for (const [rec, env] of [['Auto UBO A', 'MANNUAL_UBO'], ['Auto DIRECTOR A', 'MANNUAL_DIRECTOR'], ['Auto KEY A', 'MANNUAL_KEY']] as const) {
+      if (process.env[env]) out = out.split(rec).join(process.env[env] as string);
+    }
     // Dates of the recording day (upload / approval / soft copy dates) become today's date.
     for (const [a, b] of this.dayPairs()) out = out.split(a).join(b);
     return out;
