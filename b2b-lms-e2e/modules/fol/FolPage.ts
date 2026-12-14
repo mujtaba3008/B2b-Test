@@ -3,6 +3,7 @@ import { BasePage } from '../../shared/BasePage';
 import { S } from '../../shared/config/selectors';
 import { addDays } from '../../shared/utils/dates';
 import { closePopup } from '../../shared/checks';
+import { pdfFile } from '../../shared/utils/pdf';
 
 /**
  * Facility Offer Letter (FOL-Test-Cases, flow confirmed 30-Nov-2026).
@@ -172,16 +173,43 @@ export class FolPage extends BasePage {
   async amUploadFinancingDocs(institution: string) {
     await this.openAmDocuments(institution, S.tabs.folDocuments);
     await this.openTab(S.tabs.financingDocuments);
-    await this.uploadAllDocumentRows('financing_doc', S.buttons.upload, 8, async (d) => {
-      await this.fillDate(S.fields.fol.approvingDate, new Date(), d);
-      await this.fillDate(S.fields.fol.softCopyDate, new Date(), d);
-    });
+    // Site rule (Dec-2026): only the documents of the CP's terms apply (an Islamic-only CP has no Conventional documents
+    // and the reverse). A row the site refuses as "not applicable" is skipped; every other row is uploaded once.
+    const tried = new Set<string>();
+    let done = 0;
+    for (let i = 0; i < 12; i++) {
+      const rows = this.page.getByRole('row');
+      let target: import('@playwright/test').Locator | null = null; let text = '';
+      for (let r = 0; r < (await rows.count()); r++) {
+        const row = rows.nth(r);
+        const t = (await row.innerText().catch(() => '')).split('\n')[0].trim();
+        if (!tried.has(t) && (await this.action(row, S.buttons.upload).isVisible().catch(() => false))) { target = row; text = t; break; }
+      }
+      if (!target) break;
+      tried.add(text);
+      await this.action(target, S.buttons.upload).click();
+      await this.waitIdle();
+      try {
+        await this.completeUploadDialog(`financing_doc_${done + 1}`, async (d) => {
+          await this.fillDate(S.fields.fol.approvingDate, new Date(), d);
+          await this.fillDate(S.fields.fol.softCopyDate, new Date(), d);
+        });
+        done++;
+      } catch (e) {
+        if (!/not applicable/i.test(String((e as Error).message))) throw e;
+        console.log(`  - ${text}: not applicable to this CP's terms, skipped`);
+        await this.clickIfVisible(/^\s*cancel\s*$/i);
+        await this.page.keyboard.press('Escape').catch(() => {});
+      }
+    }
+    console.log(`  ✓ ${done} financing document(s) uploaded`);
   }
 
   /** Approve or reject every document listed for the client in a review tab. */
   private async reviewAll(institution: string, tab: RegExp, decision: 'approve' | 'reject' | 'recommend', onlyFirst = false) {
     await this.openClientDocs(institution, tab);
-    const name = decision === 'approve' ? S.buttons.approve : decision === 'reject' ? S.buttons.reject : S.buttons.recommendations;
+    // Site (Dec-2026): the RO's financing-docs row buttons are now "Review" (opens Approve Document) and "Highlights" (recommendation).
+    const name = decision === 'approve' ? /^\s*(approve|review)\s*$/i : decision === 'reject' ? S.buttons.reject : /recommendations?|highlights/i;
     let count = 0;
     for (let i = 0; i < 15; i++) {
       await this.waitIdle();
@@ -205,7 +233,14 @@ export class FolPage extends BasePage {
   }
 
   // ---- 7. SAC review (TC-FOL-054 / 055) ----
-  sacApproveAll = (i: string) => this.reviewAll(i, S.tabs.saReview, 'approve');
+  /** SA reviews only Islamic documents: a CP without an Islamic term has none, then there is nothing for the SA. */
+  sacApproveAll = async (i: string) => {
+    await this.nav(S.nav.fol);
+    await this.openTab(S.tabs.saReview);
+    await this.search(i);
+    if (!(await this.row(i).isVisible({ timeout: 8_000 }).catch(() => false))) return console.log('  - no Islamic financing documents for the SA (CP has no Islamic term): SA review skipped');
+    return this.reviewAll(i, S.tabs.saReview, 'approve');
+  };
   sacRejectOne = (i: string) => this.reviewAll(i, S.tabs.saReview, 'reject', true);
 
   // ---- 8. RO financing review (TC-FOL-058 / 059) ----
@@ -238,10 +273,17 @@ export class FolPage extends BasePage {
   // ---- 10. AM CP documents (TC-FOL-070..072) ----
   async amUploadCpDocs(institution: string) {
     await this.openAmDocuments(institution, S.tabs.folDocuments);
-    // Live site: "CP Documents" sub-tab (button) -> "Upload Document" popup with a Document Type list; one upload per type.
-    await this.page.getByRole('button', { name: /^\s*cp documents\s*$/i }).click();
-    await this.waitIdle();
-    await this.uploadEachDocumentType('cp_doc');
+    // Live site: CP documents sub-tab(s) (buttons) -> "Upload Document" popup with a Document Type list; one upload per type.
+    // Dec-2026: the tab is per term: "CP Conventional" and/or "CP Islamic" (earlier one "CP Documents").
+    const tabs = this.page.getByRole('button', { name: /^\s*cp (documents|conventional|islamic)\s*$/i });
+    const names = (await tabs.allInnerTexts()).map((t) => t.trim());
+    if (!names.length) throw new Error('no CP documents tab ("CP Conventional" / "CP Islamic" / "CP Documents") on the FOL documents page');
+    for (const n of names) {
+      await this.page.getByRole('button', { name: new RegExp(`^\\s*${n}\\s*$`, 'i') }).click();
+      await this.waitIdle();
+      console.log(`  - ${n}:`);
+      await this.uploadEachDocumentType(`cp_doc_${n.split(' ')[1]?.toLowerCase() ?? 'x'}`);
+    }
     await this.expectLetterStatus(institution, S.status.folPendingLegal);
   }
 
@@ -249,11 +291,30 @@ export class FolPage extends BasePage {
   async amLegalOpinion(institution: string) {
     const row = await this.letterRow(institution, S.tabs.legalOpinion);
     await this.clickAction(row, S.buttons.edit, 'Edit');
-    const d = await this.scope();
-    await this.fillDate(S.fields.fol.effectiveDate, addDays(0), d);
-    await this.comment('Legal opinion verified: facility documents are valid and enforceable (automation).');
-    await this.setFile('legal_opinion', d);
-    await this.saveStep(S.buttons.submit, 'Legal opinion submitted'); // live site: button "Submit"
+    await this.waitIdle();
+    // Site (Dec-2026): a documents page with "Upload Document"; the popup has Legal Opinion type, Facility Effective Date,
+    // Repayment Term (one legal opinion per term of the CP), comment and a drop zone for the file.
+    for (let n = 0; n < 4; n++) {
+      if (!(await this.clickIfVisible(/^\s*upload document\s*$/i))) break;
+      const term = this.page.locator('#rpymntTrm');
+      await expect(term, 'Legal Opinion popup did not open').toBeVisible({ timeout: 10_000 });
+      const terms = (await term.locator('option').allTextContents()).map((t) => t.trim()).filter((t) => t && !/^select/i.test(t));
+      if (!terms.length) { await this.clickIfVisible(/^\s*cancel\s*$/i); break; } // every term has its legal opinion
+      // options carry spaces around their text: select by index
+      const pickIdx = (sel: Locator, re: RegExp) => sel.evaluate((e: HTMLSelectElement, src: string) => { const i = [...e.options].findIndex((o) => new RegExp(src, 'i').test(o.text.trim())); e.selectedIndex = i; e.dispatchEvent(new Event('change', { bubbles: true })); return i; }, re.source);
+      await pickIdx(this.page.locator('#docTyp'), /legal/);
+      await pickIdx(term, new RegExp(`^${terms[0]}$`));
+      await this.setDate(this.page.locator('#fcltyEffctveDt'), addDays(0));
+      const editor = this.page.locator('.ProseMirror, [contenteditable=true]').last();
+      await editor.click();
+      await this.page.keyboard.type('Legal opinion verified: facility documents are valid and enforceable (automation).');
+      const [chooser] = await Promise.all([this.page.waitForEvent('filechooser'), this.page.getByText(/click to upload file/i).last().click()]);
+      await chooser.setFiles(pdfFile(`legal_opinion_${terms[0].toLowerCase()}`));
+      await this.click(S.buttons.save, this.page.locator('div').filter({ has: term }).filter({ has: this.page.getByRole('button', { name: S.buttons.save }) }).last());
+      await this.expectSuccess(`Legal opinion (${terms[0]}) uploaded`);
+      await expect(term).toBeHidden({ timeout: 15_000 });
+    }
+    await this.clickIfVisible(/^\s*submit\s*$/i); // older screens had a final Submit
     await this.expectLetterStatus(institution, S.status.folApproved);
   }
 }

@@ -70,6 +70,8 @@ export class OnboardingPage extends BasePage {
       const dialog = await this.popup('#flNm');
       const n = { ubo: 10, director: 20, key: 30 }[kind] + i;
       await this.chooseIn(dialog.locator('#dsgntn'), undefined, n % 3).catch(() => {}); // designations must differ (TC-O-061)
+      // Site rule (Dec-2026): onboarding needs a ChairPerson (Corporate Person Type): the director; UBO / key management = Member.
+      await this.chooseIn(dialog.locator('#crprtPrsnTyp'), kind === 'director' ? /chair\s*person/i : /member/i).catch(() => {});
       await this.autoFill(dialog, [
         [/full name/i, `Auto ${kind.toUpperCase()} ${String.fromCharCode(65 + i)}`],
         [/father|husband/i, 'Muhammad Akram'],
