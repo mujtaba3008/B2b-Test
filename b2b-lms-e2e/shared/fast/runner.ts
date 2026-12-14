@@ -35,6 +35,10 @@ const isObj = (v: J): v is Record<string, J> => !!v && typeof v === 'object' && 
 export class FastCreator {
   private t: Template;
   private map = new Map<string, string>();
+  /** IDs that a skipped upload would have produced: later calls that need them are skipped too. */
+  private dead = new Set<string>();
+  /** Continuing an existing institution's FOL: steps the website refuses because of the letter's status were done already. */
+  private resumingFol = false;
   private ctx = new Map<string, APIRequestContext>();
   private oldName: string;
   private oldStamp: string;
@@ -332,6 +336,7 @@ export class FastCreator {
     // Already submitted and waiting with an approver: start at that approver's step.
     if (begin > 0) begin = (await this.pendingStart(from, begin, log)) ?? begin;
     if (begin > 0) await this.learnExisting(begin, log);
+    this.resumingFol = from === 'fol' && begin > 0;
     // MANNUAL_DRAFT=1: fill the last stage but stop before its submit (no approval chain).
     if (process.env.MANNUAL_DRAFT === '1' && until !== 'fol' && until !== 'disbursement') {
       const st = this.t.stageStart[until as Exclude<FastStage, 'disbursement'>];
@@ -343,6 +348,10 @@ export class FastCreator {
       const step = this.t.steps[i];
       const s = (Object.entries(this.t.stageStart) as [FastStage, number][]).filter(([, v]) => v <= i).pop()?.[0] ?? 'lead';
       if (s !== stage && until !== 'disbursement') { log(`  ✓ ${stage} done (${((Date.now() - t0) / 1000).toFixed(1)}s)`); stage = s; }
+      // Depends on an upload that was skipped (document type removed / not applicable to this CP): skip it as well.
+      const uses = JSON.stringify([step.url, step.body ?? '', step.form ?? '']);
+      const deadHit = [...this.dead].find((d) => new RegExp('(?<![0-9])' + d + '(?![0-9])').test(uses));
+      if (deadHit) { log(`  - [${i + 1}/${end}] skipped (needs document ${deadHit} that was not applicable)`); (step.produces ?? []).forEach((t) => this.dead.add(t)); continue; }
       // A read that must provide IDs may need a moment (the website creates records in the background): retry.
       for (let attempt = 1; ; attempt++) {
         const res = await this.send(step);
@@ -351,10 +360,23 @@ export class FastCreator {
         const appError = /^\s*\{\s*"error"\s*:/.test(text);
         if (res.status() >= 400 || appError) {
           // FOL documents the website added since the recording (e.g. a new CP document type): upload them, then retry.
-          if (/can only be uploaded when the FO letter is pending/i.test(text) && attempt < 3 && (await this.uploadMissingFolDocs(step, log))) continue;
+          if (/legal opinion can only be uploaded|can only be uploaded when the FO letter is pending/i.test(text) && attempt < 3 && (await this.uploadMissingFolDocs(step, log))) continue;
           // A document type that the website has since removed from its setup: skip that upload.
           if (/document not found against the doc type/i.test(text)) {
             log(`  - [${i + 1}/${end}] document type ${step.form?.docTyp ?? ''} no longer on the website: upload skipped`);
+            (step.produces ?? []).forEach((t) => this.dead.add(t));
+            break;
+          }
+          // Existing FOL further along than this step: the step was done before, go on.
+          if (this.resumingFol && !/legal opinion/i.test(text) && /in its current status|can only be (uploaded|approved|printed)|already (been )?(uploaded|approved|printed|submitted)|not ready for|not in (the )?(right|correct|valid) (status|state)/i.test(text)) {
+            log(`  - [${i + 1}/${end}] already done on the website (${text.replace(/^.*"error":"|"}\s*$/g, '').slice(0, 70)}): skipped`);
+            (step.produces ?? []).forEach((t) => this.dead.add(t));
+            break;
+          }
+          // A document that does not apply to this credit proposal (e.g. a Conventional document when the CP is Islamic only).
+          if (/is not applicable to the terms of this credit proposal/i.test(text)) {
+            log(`  - [${i + 1}/${end}] ${text.replace(/^.*"error":"|"}\s*$/g, '').slice(0, 90)}: skipped`);
+            (step.produces ?? []).forEach((t) => this.dead.add(t));
             break;
           }
           if (step.method === 'GET' && attempt < 8) { await new Promise((r) => setTimeout(r, 1000)); continue; }
