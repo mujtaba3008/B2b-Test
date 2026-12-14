@@ -156,6 +156,28 @@ export class FastCreator {
   }
 
   /**
+   * MANNUAL_TERMS=conventional|islamic: the CP gets only that repayment term (17 = Conventional / Term Finance, 18 = Islamic).
+   * Removes the other term from every list and makes the exposure / totals match the term that stays.
+   */
+  private onlyTerm(data: Record<string, J>) {
+    const keep = /islam/i.test(process.env.MANNUAL_TERMS ?? '') ? 18 : 17;
+    const isTerm = (x: J) => isObj(x) && (Number(x.typ) === 17 || Number(x.typ) === 18 || Number(x.rpymntTerm) === 17 || Number(x.rpymntTerm) === 18);
+    const termOf = (x: Record<string, J>) => Number(x.typ ?? x.rpymntTerm);
+    const walk = (v: J): J => {
+      if (Array.isArray(v)) return v.filter((x) => !isTerm(x) || termOf(x as Record<string, J>) === keep).map(walk);
+      if (isObj(v)) { for (const k of Object.keys(v)) v[k] = walk(v[k]); return v; }
+      return v;
+    };
+    walk(data);
+    const sum = (arr: J, f: (x: Record<string, J>) => number) => (Array.isArray(arr) ? arr.reduce((s: number, x) => s + (isObj(x) ? f(x) : 0), 0) : 0);
+    if (Array.isArray(data.crdtTrmParamsLst)) data.prpsdExpsr = sum(data.crdtTrmParamsLst, (x) => Number(x.dsbmntAmount ?? 0));
+    if (Array.isArray(data.terms) && data.totalAmount !== undefined) {
+      const total = sum(data.terms, (t) => sum(t.disbursements, (d) => Number(d.prpsdDsbmntAmt ?? 0)));
+      data.totalAmount = total; data.prpsdMaxExpsr = total;
+    }
+  }
+
+  /**
    * Website rule (Dec-2026): repayment must start in the month of the first proposed disbursement + grace months,
    * and end after the last instalment (quarterly = every 3 months). Sets rpStrtDt / rpEndDt to match.
    */
@@ -310,9 +332,13 @@ export class FastCreator {
           multipart[k] = /pdf/.test(v.type) ? { name, mimeType: 'application/pdf', buffer: makePdf(name) } : { ...pngFile(name), name, mimeType: v.type || 'image/png' };
         }
       }
+      // Site rule (Dec-2026): every person has a Corporate Person Type and onboarding needs a ChairPerson.
+      // 5555 = ChairPerson (the director), 5556 = Member (UBO, key management).
+      if (/save-corporate-person/.test(step.url) && !('crprtPrsnTyp' in multipart)) multipart.crprtPrsnTyp = String(step.form.prsnTyp) === '2' ? '5555' : '5556';
       return api.fetch(url, { method: step.method, multipart });
     }
     const data = step.body === undefined ? undefined : this.subst(parse(step.body) ?? step.body);
+    if (process.env.MANNUAL_TERMS && isObj(data)) this.onlyTerm(data);
     if (/save-trm-params/.test(step.url) && isObj(data)) this.repaymentDates(data);
     if (process.env.MANNUAL_TRACE?.split(',').includes(String(this.t.steps.indexOf(step)))) console.log(`    TRACE ${url} SENT ${JSON.stringify(data).slice(0, 700)}`);
     return api.fetch(url, { method: step.method, data });

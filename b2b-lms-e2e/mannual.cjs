@@ -15,7 +15,7 @@ const dir = __dirname;
 const STAGES = { lead: 'lead', leads: 'lead', onboarding: 'onboarding', cp: 'cp', credit: 'cp', 'credit-proposal': 'cp', fol: 'fol', 'offer-letter': 'fol', disbursement: 'disbursement', disb: 'disbursement' };
 
 // --ubo Ghaffar --director Shoaib --key Jamal Khan : names of the people added in onboarding.
-const FLAGS = { '--ubo': 'MANNUAL_UBO', '--director': 'MANNUAL_DIRECTOR', '--key': 'MANNUAL_KEY' };
+const FLAGS = { '--ubo': 'MANNUAL_UBO', '--director': 'MANNUAL_DIRECTOR', '--key': 'MANNUAL_KEY', '--terms': 'MANNUAL_TERMS' };
 const isModuleWord = (t) => /^(lead|leads|onboarding|cp|credit|fol|disb\w*)([:@]\w+)?$/i.test(t);
 const people = {};
 const args = [];

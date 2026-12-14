@@ -34,6 +34,7 @@
 - **Fill without approvals:** `cp:draft` (or `onboarding:draft`) fills the module with data and stops BEFORE submit, e.g. `/mannual JSM cp:draft` = CP filled, no approval hierarchy.
 - **Stop inside a module at an approver:** `onboarding:<role>`, `cp:<role>`, `fol:<role>` (roles: tl, pmd, co, cm, vp, crco, sa, am). e.g. "Ayesha (CO) tak approve" → `cp:cm` (TL, PMD, CO approved; waiting for CM).
 - **People's names:** `--ubo <name> --director <name> --key <name>` (onboarding UBO, director, key management), e.g. `/mannual tkl foundation --ubo ghaffar --director shoaib --key jamal khan cp:draft`.
+- **Only one repayment term:** `--terms conventional` (Term Finance only) or `--terms islamic`, e.g. `/mannual ABC --terms conventional fol`. Documents of the other term are skipped in FOL.
 - Stop where the disbursement waits for a role: `/mannual JHSM disbursement:avp` (waiting for Afnan), also `:tl`, `:pmd`, `:coo`, `:vp`, `:crco`, `:ceo`, `:fin` (approved, before phase 2).
 - Disbursement uses a second template, `shared/fast/template-disbursement.json` (rebuild: capture a UI disbursement run with `E2E_CAPTURE`, then `node shared/fast/build-template.cjs <file> template-disbursement.json`).
 - How it works: `shared/fast/template.json` holds the website's own API calls recorded from a real UI run; `shared/fast/runner.ts` replays them and learns the new IDs from each response.

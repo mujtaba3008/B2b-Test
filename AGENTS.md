@@ -19,6 +19,7 @@ node b2b-lms-e2e/mannual.cjs <institution name> [lead|onboarding|cp|fol|disburse
 - **Fill without approvals:** `cp:draft` (or `onboarding:draft`) fills the module with data and stops BEFORE submit, e.g. `/mannual JSM cp:draft` = CP filled, no approval hierarchy.
 - **Stop inside a module at an approver:** `onboarding:<role>`, `cp:<role>`, `fol:<role>` (roles: tl, pmd, co, cm, vp, crco, sa, am). e.g. "Ayesha (CO) tak approve" → `cp:cm` (TL, PMD, CO approved; waiting for CM).
 - **People's names:** `--ubo <name> --director <name> --key <name>` (onboarding UBO, director, key management), e.g. `/mannual tkl foundation --ubo ghaffar --director shoaib --key jamal khan cp:draft`.
+- **Only one repayment term:** `--terms conventional` (Term Finance only) or `--terms islamic`, e.g. `/mannual ABC --terms conventional fol`. Documents of the other term are skipped in FOL.
 - No name given → leave it out (the script uses "Fast Inst <stamp>"). Module words: `lead`, `onboarding`, `cp`, `fol`, `disbursement` (default `fol`).
 - It creates the institution through the website's API with predefined data and approves it up to that module (~35 s to FOL, ~40 s to an approved disbursement).
   On a fresh clone the first run installs the npm packages itself (~1 min). Needs Node.js 18+.
