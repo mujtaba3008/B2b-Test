@@ -267,6 +267,32 @@ export class FastCreator {
     return c;
   }
 
+  /**
+   * Asks the website which FOL documents can still be uploaded and uploads the ones not there yet,
+   * using the form of a recorded FOL document upload. Returns true if something was uploaded.
+   */
+  private async uploadMissingFolDocs(step: Step, log: (m: string) => void): Promise<boolean> {
+    const fol = this.map.get(String(step.form?.crdtFoLtrSeq)) ?? String(step.form?.crdtFoLtrSeq ?? '');
+    if (!fol) return false;
+    const api = await this.as(step.role);
+    const info = parse(await (await api.get(`/api/crdt-prpsl/fo-ltr/get-fo-ltr-doc?crdtFoLtrSeq=${fol}`)).text()) as { uploadableDocSeqs?: number[]; docs?: { docSeq: number }[] } | undefined;
+    const have = new Set((info?.docs ?? []).map((d) => d.docSeq));
+    const missing = (info?.uploadableDocSeqs ?? []).filter((d) => !have.has(d));
+    const sample = this.t.steps.find((s) => /fo-ltr\/save-doc/.test(s.url) && s.form && String(s.form.sgndCpyFlg) === '0' && Number(s.form.docSeq) >= 23 && Number(s.form.docSeq) <= 33);
+    if (!missing.length || !sample?.form) return false;
+    for (const docSeq of missing) {
+      const multipart: Record<string, string | { name: string; mimeType: string; buffer: Buffer }> = {};
+      for (const [k, v] of Object.entries(sample.form)) {
+        multipart[k] = typeof v === 'string' ? String(this.subst(v)) : { name: `cp_doc_${docSeq}.pdf`, mimeType: 'application/pdf', buffer: makePdf(`cp_doc_${docSeq}`) };
+      }
+      multipart.crdtFoLtrSeq = fol;
+      multipart.docSeq = String(docSeq);
+      const r = await api.fetch(this.url(sample.url), { method: 'POST', multipart });
+      log(`  - FOL document type ${docSeq} (new on the website) uploaded: HTTP ${r.status()} ${(await r.text()).slice(0, 80).replace(/\s+/g, ' ')}`);
+    }
+    return true;
+  }
+
   private async send(step: Step) {
     const api = await this.as(step.role);
     const url = this.url(step.url);
@@ -324,6 +350,8 @@ export class FastCreator {
         // The website also reports some failures as HTTP 200 with {"error": "..."}.
         const appError = /^\s*\{\s*"error"\s*:/.test(text);
         if (res.status() >= 400 || appError) {
+          // FOL documents the website added since the recording (e.g. a new CP document type): upload them, then retry.
+          if (/can only be uploaded when the FO letter is pending/i.test(text) && attempt < 3 && (await this.uploadMissingFolDocs(step, log))) continue;
           // A document type that the website has since removed from its setup: skip that upload.
           if (/document not found against the doc type/i.test(text)) {
             log(`  - [${i + 1}/${end}] document type ${step.form?.docTyp ?? ''} no longer on the website: upload skipped`);
