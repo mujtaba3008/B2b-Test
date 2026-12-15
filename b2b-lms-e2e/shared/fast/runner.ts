@@ -313,13 +313,17 @@ export class FastCreator {
       }
       multipart.crdtFoLtrSeq = fol;
       multipart.docSeq = String(docSeq);
-      const r = await api.fetch(this.url(sample.url), { method: 'POST', multipart });
-      log(`  - FOL document type ${docSeq} (new on the website) uploaded: HTTP ${r.status()} ${(await r.text()).slice(0, 80).replace(/\s+/g, ' ')}`);
+      // Site rule (Dec-2026): CP documents are per repayment term (17 Conventional / 18 Islamic).
+      for (const term of ['17', '18']) {
+        const r = await api.fetch(this.url(sample.url), { method: 'POST', multipart: { ...multipart, rpymntTrm: term } });
+        const out = (await r.text()).replace(/\s+/g, ' ');
+        if (!/"error"/.test(out)) log(`  - FOL document type ${docSeq} (new on the website, term ${term}) uploaded`);
+      }
     }
     return true;
   }
 
-  private async send(step: Step) {
+  private async send(step: Step, extra?: Record<string, string>) {
     const api = await this.as(step.role);
     const url = this.url(step.url);
     if (step.method === 'GET') return api.get(url);
@@ -332,6 +336,7 @@ export class FastCreator {
           multipart[k] = /pdf/.test(v.type) ? { name, mimeType: 'application/pdf', buffer: makePdf(name) } : { ...pngFile(name), name, mimeType: v.type || 'image/png' };
         }
       }
+      if (extra) Object.assign(multipart, extra);
       // Site rule (Dec-2026): every person has a Corporate Person Type and onboarding needs a ChairPerson.
       // 5555 = ChairPerson (the director), 5556 = Member (UBO, key management).
       if (/save-corporate-person/.test(step.url) && !('crprtPrsnTyp' in multipart)) multipart.crprtPrsnTyp = String(step.form.prsnTyp) === '2' ? '5555' : '5556';
@@ -385,6 +390,21 @@ export class FastCreator {
         // The website also reports some failures as HTTP 200 with {"error": "..."}.
         const appError = /^\s*\{\s*"error"\s*:/.test(text);
         if (res.status() >= 400 || appError) {
+          // Site rule (Dec-2026): FOL CP documents / legal opinion need the repayment term: send once per term of the CP.
+          if (/rpymntTrm is required/i.test(text)) {
+            let ok = 0; let needDocs = false;
+            for (const term of ['17', '18']) {
+              const r2 = await this.send(step, { rpymntTrm: term });
+              const t2 = await r2.text();
+              if (r2.status() < 400 && !/^\s*\{\s*"error"/.test(t2)) { ok++; this.learn(step, t2); }
+              else if (/legal opinion can only be uploaded/i.test(t2)) needDocs = true;
+              else if (!/not applicable|no (conventional|islamic) term|not part of|does not have/i.test(t2)) log(`  ! [${i + 1}/${end}] term ${term}: ${t2.slice(0, 120)}`);
+            }
+            if (ok && !needDocs) { log(`  - [${i + 1}/${end}] uploaded per repayment term (${ok})`); break; }
+            // the legal opinion waits for documents the website added since the recording: upload them, then try again
+            if (needDocs && attempt < 3 && (await this.uploadMissingFolDocs(step, log))) continue;
+            if (ok) break;
+          }
           // FOL documents the website added since the recording (e.g. a new CP document type): upload them, then retry.
           if (/legal opinion can only be uploaded|can only be uploaded when the FO letter is pending/i.test(text) && attempt < 3 && (await this.uploadMissingFolDocs(step, log))) continue;
           // A document type that the website has since removed from its setup: skip that upload.
