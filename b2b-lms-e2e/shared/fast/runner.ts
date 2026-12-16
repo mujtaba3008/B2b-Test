@@ -47,6 +47,80 @@ export class FastCreator {
     this.t = JSON.parse(fs.readFileSync(templateFile, 'utf8'));
     this.oldName = this.t.institution;
     this.oldStamp = this.t.stamp;
+    this.morePeople();
+  }
+
+  /**
+   * MANNUAL_UBOS=n: n UBOs (shareholding split evenly). MANNUAL_COMMITTEES=c: c committees, each with one ChairPerson (5555)
+   * and one Member (5556) director, so 2c directors. Copies of the recorded UBO / director / committee calls are added;
+   * fake recorded IDs (99xxx) let the new person and committee IDs be learnt from the website's answers.
+   */
+  private morePeople() {
+    const U = Math.max(1, Number(process.env.MANNUAL_UBOS) || 1);
+    const C = Math.max(1, Number(process.env.MANNUAL_COMMITTEES) || 1);
+    if (U === 1 && C === 1) return;
+    const s = this.t.steps;
+    const isPerson = (x: Step, t: string) => /save-corporate-person/.test(x.url) && String(x.form?.prsnTyp) === t;
+    const ubo = s.findIndex((x) => isPerson(x, '1'));
+    const dir = s.findIndex((x) => isPerson(x, '2'));
+    const cmt = s.findIndex((x) => /save-cmt-mmbrs/.test(x.url) && /"cmtSeq":null/.test(x.body ?? ''));
+    const mem = s.findIndex((x, i) => i > cmt && /save-cmt-mmbrs/.test(x.url));
+    if (ubo < 0 || dir < 0 || cmt < 0 || mem < 0) return;
+    const letter = (k: number) => String.fromCharCode(64 + k);
+    const digits = (v: string, d: string) => v.replace(/\d{2}$/, d);
+    const dirTok = s[dir].produces![0];
+    const cmtTok = s[cmt].produces![0];
+    const names = ['Audit and Risk Committee', 'Human Resource Committee', 'Investment Committee', 'Nomination Committee', 'Credit Committee', 'IT Committee'];
+    let fake = 99100;
+    // UBOs
+    const share = String(Math.floor(100 / U));
+    const ubos: Step[] = [];
+    (s[ubo].form as Record<string, string>).shrhldng = share;
+    for (let k = 2; k <= U; k++) {
+      const f = { ...s[ubo].form } as Record<string, any>;
+      f.flNm = `Auto UBO ${letter(k)}`; f.cnc = digits(f.cnc, `1${k % 10}`); f.psprt = digits(f.psprt, `1${k % 10}`); f.shrhldng = share;
+      ubos.push({ ...s[ubo], form: f, produces: undefined });
+    }
+    // Directors: 2 per committee; odd = ChairPerson, even = Member.
+    const dirToks = [dirTok];
+    const dirs: Step[] = [];
+    for (let k = 2; k <= 2 * C; k++) {
+      const tok = String(fake++);
+      const f = { ...s[dir].form } as Record<string, any>;
+      f.flNm = `Auto DIRECTOR ${letter(k)}`; f.cnc = digits(f.cnc, `2${k % 10}`); f.psprt = digits(f.psprt, `2${k % 10}`);
+      f.crprtPrsnTyp = k % 2 ? '5555' : '5556';
+      f.dsgntn = String((s[ubo].form as Record<string, string>).dsgntn); // only one CEO allowed per organization
+      dirs.push({ ...s[dir], form: f, produces: [tok], resp: s[dir].resp?.replace(new RegExp(`\\b${dirTok}\\b`, 'g'), tok) });
+      dirToks.push(tok);
+    }
+    // Committees and their members.
+    const cmtToks = [cmtTok];
+    const cmts: Step[] = [];
+    const body0 = JSON.parse(s[cmt].body!);
+    for (let j = 2; j <= C; j++) {
+      const tok = String(fake++);
+      cmts.push({ ...s[cmt], body: JSON.stringify({ ...body0, cmtNm: names[(j - 1) % names.length] + (j > names.length ? ` ${j}` : '') }), produces: [tok], resp: s[cmt].resp?.replace(new RegExp(`\\b${cmtTok}\\b`, 'g'), tok).replace(body0.cmtNm, names[(j - 1) % names.length]) });
+      cmtToks.push(tok);
+    }
+    const mbody = JSON.parse(s[mem].body!);
+    const mems: Step[] = [];
+    for (let j = 1; j <= C; j++) {
+      const b = { ...mbody, cmtSeq: Number(cmtToks[j - 1]), cmtNm: j === 1 ? mbody.cmtNm : JSON.parse(cmts[j - 2].body!).cmtNm, prsnSeqs: [Number(dirToks[2 * j - 2]), Number(dirToks[2 * j - 1])].filter((v) => !Number.isNaN(v)) };
+      mems.push({ ...s[mem], body: JSON.stringify(b) });
+    }
+    // KYC "Total count of directors" (question 44) must match the directors added.
+    for (const x of s) if (/save-risk-facta/.test(x.url) && x.body) {
+      const b = JSON.parse(x.body);
+      for (const q of b.qstnAns ?? []) if (q.qstnSq === 44) q.ansVl = String(2 * C);
+      x.body = JSON.stringify(b);
+    }
+    // Insert from the back so earlier indexes stay valid.
+    s.splice(mem, 1, ...mems);
+    s.splice(cmt + 1, 0, ...cmts);
+    s.splice(dir + 1, 0, ...dirs);
+    s.splice(ubo + 1, 0, ...ubos);
+    const added = mems.length - 1 + cmts.length + dirs.length + ubos.length;
+    for (const k of Object.keys(this.t.stageStart) as FastStage[]) if (this.t.stageStart[k] > ubo) this.t.stageStart[k] += added;
   }
 
   // ---------- value substitution ----------
@@ -349,6 +423,24 @@ export class FastCreator {
     return api.fetch(url, { method: step.method, data });
   }
 
+  private async alreadySaved(step: Step): Promise<boolean> {
+    const isPerson = /save-corporate-person/.test(step.url) && step.form;
+    const isCmt = /save-cmt-mmbrs/.test(step.url) && /"cmtSeq":null/.test(step.body ?? '');
+    if (!isPerson && !isCmt) return false;
+    const seq = isPerson ? String(this.subst(step.form!.crptOnbrdngSeq as string)) : String((this.subst(parse(step.body)) as any).crptOnbrdngSeq);
+    const api = await this.as(step.role);
+    const list = parse(await (await api.get(this.url(isPerson ? `/api/onboarding/all-corporate-persons/${seq}` : `/api/onboarding/all-cmt/${seq}`))).text());
+    if (process.env.MANNUAL_DEBUG) console.log(`    alreadySaved seq=${seq} cnc=${isPerson ? this.subst(step.form!.cnc as string) : ""} list=${Array.isArray(list) ? list.map((p: any) => p.cnc ?? p.cmtNm).join(",") : "?"}`);
+    if (!Array.isArray(list)) return false;
+    const hit = isPerson
+      ? list.find((p: any) => p.flNm === this.subst(step.form!.flNm as string) && p.prsnTyp === Number(step.form!.prsnTyp) && p.delFlg !== 1)
+      : list.find((c: any) => c.cmtNm === (this.subst(parse(step.body)) as any).cmtNm && c.delFlg !== 1);
+    if (!hit) return false;
+    const tok = step.produces?.[0];
+    if (tok) this.map.set(tok, String(isPerson ? hit.prsnSeq : hit.cmtSeq));
+    return true;
+  }
+
   /** Runs every call up to and including `until`. */
   /** waitAt: stop when the record is waiting for this role (e.g. AVP), before any of its calls. */
   async run(until: FastStage, log = console.log, waitAt?: string, from: FastStage = 'lead') {
@@ -383,6 +475,8 @@ export class FastCreator {
       const uses = JSON.stringify([step.url, step.body ?? '', step.form ?? '']);
       const deadHit = [...this.dead].find((d) => new RegExp('(?<![0-9])' + d + '(?![0-9])').test(uses));
       if (deadHit) { log(`  - [${i + 1}/${end}] skipped (needs document ${deadHit} that was not applicable)`); (step.produces ?? []).forEach((t) => this.dead.add(t)); continue; }
+      // Continuing an onboarding: a person (same name and type) or committee (same name) that is already saved is not added twice.
+      if (begin > 0 && await this.alreadySaved(step)) { log(`  - [${i + 1}/${end}] already saved`); continue; }
       // A read that must provide IDs may need a moment (the website creates records in the background): retry.
       for (let attempt = 1; ; attempt++) {
         const res = await this.send(step);

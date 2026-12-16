@@ -22,6 +22,7 @@ Run this right away, without asking anything and without reading other files fir
 | whole disbursement incl. phase 2 (Sulman: facility Active, client GL code, facility disbursement) | `X disbursement` |
 | only Term Finance / only Islamic term in the CP | `--terms conventional` / `--terms islamic` |
 | names of UBO / director / key management | `--ubo Ghaffar --director Shoaib --key Jamal Khan` |
+| "8 UBOs", "4 committees (1 ChairPerson + 1 Member each)" | `--ubos 8 --committees 4` (2 directors per committee) |
 | a different RO user | set `E2E_USER_RO=maliha` before the command |
 | no name given | leave it out ("Fast Inst <stamp>") |
 
